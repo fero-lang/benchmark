@@ -24,7 +24,7 @@
     "languages": {
       "fero": {
         "label": "Fero",
-        "version": "fero 0.4.0",
+        "version": "Fero 0.4.0",
         "flags": "fero build (default -O)"
       },
       "rust": {

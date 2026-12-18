@@ -337,10 +337,13 @@
     const countEl = document.getElementById("history-count");
 
     let allRuns = [];
+    function fmtVersion(v) {
+      return String(v || "").replace(/^fero\b/i, "Fero");
+    }
     function fmtRunLabel(r) {
       const dt = r.timestamp ? new Date(r.timestamp).toLocaleString() : r.file.replace("history/", "").replace(".json", "");
       const parts = [dt];
-      if (r.fero_version) parts.push(r.fero_version);
+      if (r.fero_version) parts.push(fmtVersion(r.fero_version));
       if (r.platform) parts.push(r.platform);
       return parts.join(" · ");
     }
@@ -382,7 +385,7 @@
           const versions = [...new Set(allRuns.map((r) => r.fero_version).filter(Boolean))];
           const platforms = [...new Set(allRuns.map((r) => r.platform).filter(Boolean))];
           verSel.innerHTML = `<option value="all">All versions (${versions.length})</option>` +
-            versions.map((v) => `<option value="${escapeHtml(v)}">${escapeHtml(v)}</option>`).join("");
+            versions.map((v) => `<option value="${escapeHtml(v)}">${escapeHtml(fmtVersion(v))}</option>`).join("");
           platSel.innerHTML = `<option value="all">All platforms (${platforms.length})</option>` +
             platforms.map((p) => `<option value="${escapeHtml(p)}">${escapeHtml(p)}</option>`).join("");
           verSel.addEventListener("change", () => applyRunFilters(true));

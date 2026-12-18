@@ -232,7 +232,9 @@ def is_msvc(cpp_cc):
 def detect_versions(fero_bin, cpp_cc, env):
     vers = {}
     fv = first_line([fero_bin, "--version"], env=env, require_ok=True)
-    vers["fero"] = fv or "fero (dev)"
+    if fv.lower().startswith("fero"):
+        fv = "Fero" + fv[4:]
+    vers["fero"] = fv or "Fero (dev)"
     vers["rust"] = first_line(["rustc", "--version"], env=env)
     vers["go"] = first_line(["go", "version"], env=env)
     if is_msvc(cpp_cc):
