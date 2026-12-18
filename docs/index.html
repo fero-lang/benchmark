@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Fero Benchmarks — Performance Comparison</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-badge">F</span>
+      <span>Fero Benchmarks</span>
+      <span class="brand-sub">vs Rust · Go · C++ · Node.js · Java</span>
+    </div>
+    <nav class="nav-right">
+      <a href="https://github.com/fero-lang/fero" target="_blank" rel="noopener">Fero</a>
+      <a href="https://fero-lang.github.io/registry/" target="_blank" rel="noopener">Registry</a>
+      <a href="https://github.com/fero-lang/benchmark" target="_blank" rel="noopener">GitHub</a>
+      <select id="run-selector" title="Select benchmark snapshot"></select>
+      <button id="theme-toggle" class="theme-btn" type="button" title="Toggle light/dark theme">Theme</button>
+    </nav>
+  </header>
+
+  <main class="container">
+    <section class="hero">
+      <h1>Fero Language Performance Benchmarks</h1>
+      <p>
+        Apples-to-apples performance comparison across CPU compute, memory allocation, data structures,
+        multi-threaded concurrency, and I/O workloads. Every language executes the exact same algorithm
+        and is verified against an identical deterministic checksum.
+      </p>
+      <div id="env-bar" class="env-bar">Loading benchmark results…</div>
+    </section>
+
+    <section id="summary-grid" class="summary-grid"></section>
+
+    <section class="panel">
+      <div class="panel-head">
+        <div>
+          <h2 class="panel-title">Overall Speed Relative to Fero (Geometric Mean)</h2>
+          <p class="panel-desc">
+            Values above <code>1.00×</code> mean Fero runs faster than the compared language (lower execution time is better).
+          </p>
+        </div>
+        <div id="legend" class="legend"></div>
+      </div>
+      <div id="geomean-chart"></div>
+    </section>
+
+    <section class="controls">
+      <div id="category-tabs" class="tabs">
+        <button class="tab active" data-cat="all">All Scenarios</button>
+        <button class="tab" data-cat="cpu">CPU Compute</button>
+        <button class="tab" data-cat="memory">Memory &amp; Data Structures</button>
+        <button class="tab" data-cat="concurrency">Concurrency</button>
+        <button class="tab" data-cat="io">I/O Intensive</button>
+      </div>
+      <div class="control-group">
+        <label for="metric-select">Metric:</label>
+        <select id="metric-select">
+          <option value="median_ms" selected>Execution Time (ms)</option>
+          <option value="ratio">Relative to Fero (×)</option>
+          <option value="peak_rss_mb">Peak RSS Memory (MB)</option>
+          <option value="compile_ms">Compile Time (ms)</option>
+          <option value="binary_kb">Binary Size (KB)</option>
+        </select>
+        <label for="scale-select">Scale:</label>
+        <select id="scale-select">
+          <option value="linear" selected>Linear</option>
+          <option value="log">Logarithmic</option>
+        </select>
+      </div>
+    </section>
+
+    <section id="charts-grid" class="charts-grid"></section>
+
+    <section class="panel">
+      <div class="panel-head">
+        <div>
+          <h2 class="panel-title">Detailed Results Table</h2>
+          <p class="panel-desc">
+            Median wall time across timed runs (with ±stddev and relative speed vs Fero). Fastest language in each row is highlighted in green.
+          </p>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table id="results-table"></table>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-head">
+        <div>
+          <h2 class="panel-title">Toolchains &amp; Compilation Flags</h2>
+          <p class="panel-desc">Exact compiler/runtime versions and optimization flags recorded by <code>run.py</code>.</p>
+        </div>
+      </div>
+      <div id="toolchains-grid" class="toolchains-grid"></div>
+    </section>
+
+    <footer class="footer">
+      <span>Generated dynamically from <a id="json-link" href="results/latest.json">results/latest.json</a></span>
+      <span>Fero Programming Language · MIT License</span>
+    </footer>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>

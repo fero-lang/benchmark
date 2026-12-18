@@ -1,0 +1,32 @@
+use std::{fs::File, io::{Read, Write}};
+
+fn main() {
+    let chunk_size: usize = 65536;
+    let chunks: usize = 2048; // 128 MiB
+    let mut buf: Vec<u8> = vec![0u8; chunk_size];
+    for i in 0..chunk_size {
+        buf[i] = ((i * 37 + 17) & 0xff) as u8;
+    }
+    let path = std::env::temp_dir().join(format!("fero-bench-io-{}.bin", std::process::id()));
+    {
+        let mut f = File::create(&path).unwrap();
+        for _ in 0..chunks {
+            f.write_all(buf.as_slice()).unwrap();
+        }
+        f.flush().unwrap();
+    }
+    let mut hash: u32 = 2166136261;
+    {
+        let mut f = File::open(&path).unwrap();
+        let mut rbuf: Vec<u8> = vec![0u8; chunk_size];
+        loop {
+            let n = f.read(rbuf.as_mut_slice()).unwrap();
+            if n == 0 { break; }
+            for i in 0..n {
+                hash = (hash ^ (rbuf[i] as u32)).wrapping_mul(16777619);
+            }
+        }
+    }
+    let _ = std::fs::remove_file(&path);
+    println!("{}", hash);
+}

@@ -1,0 +1,61 @@
+use std::io::{AsyncReadExt, AsyncWriteExt};
+use std::net::{TcpListener, TcpStream};
+
+const REQ: &'static [u8] = b"GET /ping HTTP/1.1\r\nHost: localhost\r\nConnection: keep-alive\r\n\r\n";
+const RESP: &'static [u8] = b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: keep-alive\r\n\r\nok";
+
+async fn handle_conn(mut sock: TcpStream) {
+    let _ = sock.set_nodelay(true);
+    let mut buf = [0u8; 256];
+    let mut filled: usize = 0;
+    loop {
+        let n = match sock.read(&mut buf[filled..]).await {
+            Ok(0) | Err(_) => break,
+            Ok(n) => n,
+        };
+        filled += n;
+        while filled >= REQ.len() {
+            if sock.write_all(RESP).await.is_err() { return; }
+            let rem = filled - REQ.len();
+            for i in 0..rem { buf[i] = buf[REQ.len() + i]; }
+            filled = rem;
+        }
+    }
+}
+
+async fn run() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let workers: usize = 8;
+    let per_worker: usize = 500;
+    let accept_task = std::task::spawn(async move {
+        for _ in 0..workers {
+            let (sock, _) = listener.accept().await.unwrap();
+            std::task::spawn(handle_conn(sock));
+        }
+    });
+    let mut client_tasks = Vec::new();
+    for _ in 0..workers {
+        let a = addr;
+        client_tasks.push(std::task::spawn(async move {
+            let mut cli = TcpStream::connect(a).await.unwrap();
+            let _ = cli.set_nodelay(true);
+            let mut rbuf = [0u8; 64];
+            let mut ok: usize = 0;
+            for _ in 0..per_worker {
+                cli.write_all(REQ).await.unwrap();
+                cli.read_exact(&mut rbuf[0..RESP.len()]).await.unwrap();
+                if rbuf[RESP.len() - 2] == b'o' && rbuf[RESP.len() - 1] == b'k' { ok += 1; }
+            }
+            ok
+        }));
+    }
+    let mut total: usize = 0;
+    for t in client_tasks { total += t.await.unwrap(); }
+    let _ = accept_task.await;
+    println!("{}", total);
+}
+
+fn main() {
+    std::task::block_on(run());
+}
