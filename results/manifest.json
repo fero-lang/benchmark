@@ -1,11 +1,22 @@
 {
   "latest": "latest.json",
   "history": [
+    "history/20261218-135642.json",
     "history/20261218-114112.json",
     "history/20261218-092721.json",
     "history/20261218-085824.json"
   ],
   "runs": [
+    {
+      "file": "history/20261218-135642.json",
+      "timestamp": "2026-12-18T13:56:42Z",
+      "fero_version": "fero 0.4.0",
+      "platform": "Windows 11 (Build 26320) (AMD64)",
+      "os": "Windows 11 (Build 26320) (AMD64)",
+      "arch": "AMD64",
+      "cpu": "12th Gen Intel(R) Core(TM) i9-12900K",
+      "runs": 5
+    },
     {
       "file": "history/20261218-114112.json",
       "timestamp": "2026-12-18T11:41:12Z",

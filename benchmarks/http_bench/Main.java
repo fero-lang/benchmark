@@ -7,12 +7,12 @@ public class Main {
         ServerSocket ln = new ServerSocket(0, 32, InetAddress.getLoopbackAddress());
         int port = ln.getLocalPort();
         final int workers = 8, perWorker = 500;
-        Thread acceptT = new Thread(() -> {
+        Thread acceptT = Thread.startVirtualThread(() -> {
             Thread[] hs = new Thread[workers];
             for (int i = 0; i < workers; i++) {
                 try {
                     Socket c = ln.accept();
-                    hs[i] = new Thread(() -> {
+                    hs[i] = Thread.startVirtualThread(() -> {
                         try (Socket s = c) {
                             s.setTcpNoDelay(true);
                             InputStream in = s.getInputStream();
@@ -31,17 +31,15 @@ public class Main {
                             }
                         } catch (Exception ignored) {}
                     });
-                    hs[i].start();
                 } catch (Exception ignored) {}
             }
             for (Thread h : hs) if (h != null) try { h.join(); } catch (Exception ignored) {}
         });
-        acceptT.start();
         final int[] counts = new int[workers];
         Thread[] clients = new Thread[workers];
         for (int w = 0; w < workers; w++) {
             final int idx = w;
-            clients[w] = new Thread(() -> {
+            clients[w] = Thread.startVirtualThread(() -> {
                 try (Socket cli = new Socket("127.0.0.1", port)) {
                     cli.setTcpNoDelay(true);
                     OutputStream out = cli.getOutputStream();
@@ -56,7 +54,6 @@ public class Main {
                     counts[idx] = ok;
                 } catch (Exception e) { throw new RuntimeException(e); }
             });
-            clients[w].start();
         }
         int total = 0;
         for (int w = 0; w < workers; w++) { clients[w].join(); total += counts[w]; }

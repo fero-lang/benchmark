@@ -35,8 +35,8 @@ BENCHMARKS = [
     {"id": "hashmap_ops",  "name": "HashMap (500k Ops)",     "category": "memory",      "desc": "500k inserts, 500k lookups, 250k deletes, 500k lookups"},
     {"id": "par_primes",   "name": "Parallel Primes (20M)",  "category": "concurrency", "desc": "8-thread prime counting up to 20,000,000"},
     {"id": "file_io",      "name": "Sequential File I/O",    "category": "io",          "desc": "Write & read 128 MiB in 64 KiB chunks with FNV-1a checksum"},
-    {"id": "tcp_echo",     "name": "TCP Echo (20k RTT)",     "category": "io",          "desc": "20,000 loopback TCP 64-byte echo round-trips (TCP_NODELAY)"},
-    {"id": "http_bench",   "name": "HTTP/1.1 Keep-Alive",    "category": "io",          "desc": "8 concurrent workers × 500 HTTP/1.1 GET /ping requests (4,000 total)"},
+    {"id": "tcp_echo",     "name": "TCP Echo (20k RTT)",     "category": "io",          "desc": "20,000 loopback TCP 64-byte echo round-trips (TCP_NODELAY; async runtime: Fero/Tokio/Go/Node/Java VT)"},
+    {"id": "http_bench",   "name": "HTTP/1.1 Keep-Alive",    "category": "io",          "desc": "8 concurrent workers × 500 HTTP/1.1 GET /ping requests (4,000 total; async runtime: Fero/Tokio/Go/Node/Java VT)"},
 ]
 
 LANG_ORDER = ["fero", "rust", "go", "cpp", "node", "java"]
@@ -260,11 +260,23 @@ def compile_lang(bench_id, lang, fero_bin, cpp_cc, env):
         return [out_bin], compile_ms, size_kb
 
     if lang == "rust":
-        src = os.path.join(src_dir, "main.rs")
+        cargo_toml = os.path.join(src_dir, "Cargo.toml")
         out_bin = os.path.join(out_dir, f"bench{EXE}")
-        r = subprocess.run(["rustc", "-C", "opt-level=3", "-o", out_bin, src], capture_output=True, text=True)
-        if r.returncode != 0:
-            raise RuntimeError(f"rustc failed ({bench_id}):\n{r.stderr}")
+        if os.path.isfile(cargo_toml):
+            target_dir = os.path.join(ROOT, ".work", "cargo-target")
+            r = subprocess.run(
+                ["cargo", "build", "--release", "--manifest-path", cargo_toml, "--target-dir", target_dir],
+                env=env, capture_output=True, text=True,
+            )
+            if r.returncode != 0:
+                raise RuntimeError(f"cargo build failed ({bench_id}):\n{r.stdout}\n{r.stderr}")
+            built = os.path.join(target_dir, "release", f"bench{EXE}")
+            shutil.copy2(built, out_bin)
+        else:
+            src = os.path.join(src_dir, "main.rs")
+            r = subprocess.run(["rustc", "-C", "opt-level=3", "-o", out_bin, src], capture_output=True, text=True)
+            if r.returncode != 0:
+                raise RuntimeError(f"rustc failed ({bench_id}):\n{r.stderr}")
         compile_ms = (time.perf_counter() - t0) * 1000.0
         size_kb = os.path.getsize(out_bin) / 1024.0
         return [out_bin], compile_ms, size_kb

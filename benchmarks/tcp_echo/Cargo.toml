@@ -1,0 +1,11 @@
+[package]
+name = "tcp_echo"
+version = "0.1.0"
+edition = "2021"
+
+[[bin]]
+name = "bench"
+path = "main.rs"
+
+[dependencies]
+tokio = { version = "1", features = ["rt-multi-thread", "net", "io-util", "macros"] }

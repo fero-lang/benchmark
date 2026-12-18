@@ -4,7 +4,7 @@ public class Main {
     public static void main(String[] args) throws Exception {
         ServerSocket ln = new ServerSocket(0, 8, InetAddress.getLoopbackAddress());
         int port = ln.getLocalPort();
-        Thread server = new Thread(() -> {
+        Thread server = Thread.startVirtualThread(() -> {
             try (Socket s = ln.accept()) {
                 s.setTcpNoDelay(true);
                 DataInputStream in = new DataInputStream(s.getInputStream());
@@ -16,7 +16,6 @@ public class Main {
                 }
             } catch (Exception ignored) {}
         });
-        server.start();
         long total = 0;
         try (Socket cli = new Socket("127.0.0.1", port)) {
             cli.setTcpNoDelay(true);
