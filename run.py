@@ -367,7 +367,7 @@ def main():
                 "label": LANG_LABELS[l],
                 "version": versions.get(l, ""),
                 "flags": {
-                    "fero": "fero build (default -O)",
+                    "fero": "fero build",
                     "rust": "rustc -C opt-level=3",
                     "go": "go build",
                     "cpp": "cl /O2 /std:c++20" if is_msvc(cpp_cc) else f"{os.path.basename(cpp_cc or 'c++')} -O3 -std=c++20",
