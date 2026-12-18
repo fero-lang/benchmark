@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Fero Benchmarks — Performance Comparison</title>
   <link rel="stylesheet" href="style.css" />
+  <script>(function(){var t=localStorage.getItem("fero-theme");if(t==="light"||t==="dark")document.documentElement.setAttribute("data-theme",t);})();</script>
 </head>
 <body>
   <header class="topbar">
@@ -17,8 +18,11 @@
       <a href="https://github.com/fero-lang/fero" target="_blank" rel="noopener">Fero</a>
       <a href="https://fero-lang.github.io/registry/" target="_blank" rel="noopener">Registry</a>
       <a href="https://github.com/fero-lang/benchmark" target="_blank" rel="noopener">GitHub</a>
-      <select id="run-selector" title="Select benchmark snapshot"></select>
-      <button id="theme-toggle" class="theme-btn" type="button" title="Toggle light/dark theme">Theme</button>
+      <select id="theme-select" title="Color theme">
+        <option value="auto">Theme: Auto</option>
+        <option value="light">Theme: Light</option>
+        <option value="dark">Theme: Dark</option>
+      </select>
     </nav>
   </header>
 
@@ -30,6 +34,21 @@
         multi-threaded concurrency, and I/O workloads. Every language executes the exact same algorithm
         and is verified against an identical deterministic checksum.
       </p>
+      <div id="history-bar" class="history-bar" hidden>
+        <div class="filter-field">
+          <label for="filter-version">Fero Version</label>
+          <select id="filter-version"></select>
+        </div>
+        <div class="filter-field">
+          <label for="filter-platform">Platform</label>
+          <select id="filter-platform"></select>
+        </div>
+        <div class="filter-field filter-grow">
+          <label for="run-selector">Snapshot (Time)</label>
+          <select id="run-selector"></select>
+        </div>
+        <span id="history-count" class="history-count"></span>
+      </div>
       <div id="env-bar" class="env-bar">Loading benchmark results…</div>
     </section>
 

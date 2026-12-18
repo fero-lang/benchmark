@@ -465,15 +465,41 @@ def main():
             json.dump(report, f, indent=2)
             f.write("\n")
 
-    # Update manifest.json listing all history snapshots
+    # Update manifest.json listing all history snapshots with filter metadata
     manifest_path = os.path.join(RESULTS_DIR, "manifest.json")
+    hist_dir = os.path.join(RESULTS_DIR, "history")
     hist_files = sorted(
-        [f for f in os.listdir(os.path.join(RESULTS_DIR, "history")) if f.endswith(".json")],
+        [f for f in os.listdir(hist_dir) if f.endswith(".json")],
         reverse=True,
     )
+    runs_meta = []
+    for fn in hist_files:
+        fp = os.path.join(hist_dir, fn)
+        try:
+            with open(fp, "r", encoding="utf-8") as hf:
+                hdata = json.load(hf)
+            hm = hdata.get("meta", {})
+            mach = hm.get("machine", {})
+            fv = (hm.get("languages", {}).get("fero", {}) or {}).get("version") or "unknown"
+            os_name = mach.get("os") or hm.get("os") or "Unknown"
+            arch = mach.get("arch") or ""
+            plat = f"{os_name} ({arch})" if arch and arch not in os_name else os_name
+            runs_meta.append({
+                "file": f"history/{fn}",
+                "timestamp": hm.get("timestamp", ""),
+                "fero_version": fv,
+                "platform": plat,
+                "os": hm.get("os", plat),
+                "arch": arch,
+                "cpu": mach.get("cpu") or hm.get("cpu") or "",
+                "runs": hm.get("runs"),
+            })
+        except Exception:
+            runs_meta.append({"file": f"history/{fn}", "timestamp": "", "fero_version": "unknown", "platform": "Unknown"})
     manifest = {
         "latest": "latest.json",
         "history": [f"history/{fn}" for fn in hist_files],
+        "runs": runs_meta,
     }
     with open(manifest_path, "w", encoding="utf-8", newline="\n") as f:
         json.dump(manifest, f, indent=2)

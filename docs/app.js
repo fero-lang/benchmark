@@ -20,16 +20,27 @@
   let activeMetric = "median_ms";
   let activeScale = "linear";
 
-  // Theme toggle
-  const savedTheme = localStorage.getItem("fero-bench-theme");
-  if (savedTheme) document.documentElement.setAttribute("data-theme", savedTheme);
-  document.getElementById("theme-toggle").addEventListener("click", () => {
-    const cur = document.documentElement.getAttribute("data-theme");
-    const isDark = cur === "dark" || (!cur && window.matchMedia("(prefers-color-scheme: dark)").matches);
-    const next = isDark ? "light" : "dark";
-    document.documentElement.setAttribute("data-theme", next);
-    localStorage.setItem("fero-bench-theme", next);
-  });
+  // Theme selector (auto / light / dark, shared across fero-lang.github.io)
+  function applyTheme(mode) {
+    if (mode === "light" || mode === "dark") {
+      document.documentElement.setAttribute("data-theme", mode);
+    } else {
+      document.documentElement.removeAttribute("data-theme");
+      mode = "auto";
+    }
+    const sel = document.getElementById("theme-select");
+    if (sel) sel.value = mode;
+  }
+  applyTheme(localStorage.getItem("fero-theme") || "auto");
+  const themeSel = document.getElementById("theme-select");
+  if (themeSel) {
+    themeSel.addEventListener("change", () => {
+      const mode = themeSel.value;
+      if (mode === "auto") localStorage.removeItem("fero-theme");
+      else localStorage.setItem("fero-theme", mode);
+      applyTheme(mode);
+    });
+  }
 
   function fmtVal(metric, val) {
     if (val === null || val === undefined) return "—";
@@ -319,28 +330,82 @@
       renderAll();
     });
 
-    const sel = document.getElementById("run-selector");
+    const histBar = document.getElementById("history-bar");
+    const verSel = document.getElementById("filter-version");
+    const platSel = document.getElementById("filter-platform");
+    const runSel = document.getElementById("run-selector");
+    const countEl = document.getElementById("history-count");
+
+    let allRuns = [];
+    function fmtRunLabel(r) {
+      const dt = r.timestamp ? new Date(r.timestamp).toLocaleString() : r.file.replace("history/", "").replace(".json", "");
+      const parts = [dt];
+      if (r.fero_version) parts.push(r.fero_version);
+      if (r.platform) parts.push(r.platform);
+      return parts.join(" · ");
+    }
+
+    function applyRunFilters(autoLoad) {
+      const wantVer = verSel.value;
+      const wantPlat = platSel.value;
+      const filtered = allRuns.filter((r) =>
+        (wantVer === "all" || r.fero_version === wantVer) &&
+        (wantPlat === "all" || r.platform === wantPlat)
+      );
+      if (!filtered.length) {
+        runSel.innerHTML = `<option value="">No matching runs</option>`;
+        countEl.textContent = `0 / ${allRuns.length} snapshots`;
+        return;
+      }
+      runSel.innerHTML = filtered.map((r) =>
+        `<option value="${escapeHtml(r.file)}">${escapeHtml(fmtRunLabel(r))}</option>`
+      ).join("");
+      countEl.textContent = `${filtered.length} / ${allRuns.length} snapshot${allRuns.length === 1 ? "" : "s"}`;
+      if (autoLoad) {
+        loadReport(filtered[0].file).catch((e) => {
+          document.getElementById("env-bar").textContent = `Could not load benchmark results: ${e.message}`;
+        });
+      }
+    }
+
+    let loaded = false;
     try {
       const mr = await fetch("results/manifest.json", { cache: "no-store" });
       if (mr.ok) {
         const manifest = await mr.json();
-        const opts = [`<option value="latest.json">Latest run</option>`];
-        for (const h of manifest.history || []) {
-          opts.push(`<option value="${escapeHtml(h)}">${escapeHtml(h.replace("history/", "").replace(".json", ""))}</option>`);
+        if (Array.isArray(manifest.runs) && manifest.runs.length > 0) {
+          allRuns = manifest.runs;
+        } else if (Array.isArray(manifest.history) && manifest.history.length > 0) {
+          allRuns = manifest.history.map((h) => ({ file: h, timestamp: "", fero_version: "unknown", platform: "Unknown" }));
         }
-        sel.innerHTML = opts.join("");
-        sel.addEventListener("change", () => loadReport(sel.value));
-      } else {
-        sel.style.display = "none";
+        if (allRuns.length > 0) {
+          const versions = [...new Set(allRuns.map((r) => r.fero_version).filter(Boolean))];
+          const platforms = [...new Set(allRuns.map((r) => r.platform).filter(Boolean))];
+          verSel.innerHTML = `<option value="all">All versions (${versions.length})</option>` +
+            versions.map((v) => `<option value="${escapeHtml(v)}">${escapeHtml(v)}</option>`).join("");
+          platSel.innerHTML = `<option value="all">All platforms (${platforms.length})</option>` +
+            platforms.map((p) => `<option value="${escapeHtml(p)}">${escapeHtml(p)}</option>`).join("");
+          verSel.addEventListener("change", () => applyRunFilters(true));
+          platSel.addEventListener("change", () => applyRunFilters(true));
+          runSel.addEventListener("change", () => {
+            if (runSel.value) loadReport(runSel.value);
+          });
+          histBar.hidden = false;
+          applyRunFilters(false);
+          await loadReport(allRuns[0].file);
+          loaded = true;
+        }
       }
     } catch {
-      sel.style.display = "none";
+      // Fallback to latest.json
     }
 
-    try {
-      await loadReport("latest.json");
-    } catch (e) {
-      document.getElementById("env-bar").textContent = `Could not load benchmark results: ${e.message}`;
+    if (!loaded) {
+      try {
+        await loadReport("latest.json");
+      } catch (e) {
+        document.getElementById("env-bar").textContent = `Could not load benchmark results: ${e.message}`;
+      }
     }
   }
 
