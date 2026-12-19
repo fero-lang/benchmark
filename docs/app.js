@@ -360,12 +360,19 @@
     function fmtVersion(v) {
       return String(v || "").replace(/^fero\b/i, "Fero");
     }
+    function fmtPlatformShort(p) {
+      return String(p || "")
+        .replace(/\s*\(Build [^)]+\)/i, "")
+        .replace(/[()]/g, "")
+        .replace(/\s+/g, " ")
+        .trim();
+    }
     function fmtRunLabel(r, isLatest) {
       const dt = r.timestamp ? new Date(r.timestamp).toLocaleString() : r.file.replace("history/", "").replace(".json", "");
-      const parts = [isLatest ? `${dt} (Latest)` : dt];
+      const parts = [dt];
       if (r.fero_version) parts.push(fmtVersion(r.fero_version));
-      if (r.platform) parts.push(r.platform);
-      return parts.join(" · ");
+      if (r.platform) parts.push(fmtPlatformShort(r.platform));
+      return parts.join(" · ") + (isLatest ? " (latest)" : "");
     }
 
     function syncLatestSelectStyle() {
