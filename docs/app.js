@@ -362,10 +362,10 @@
     }
     function fmtRunLabel(r, isLatest) {
       const dt = r.timestamp ? new Date(r.timestamp).toLocaleString() : r.file.replace("history/", "").replace(".json", "");
-      const parts = [dt];
+      const parts = [isLatest ? `${dt} (Latest)` : dt];
       if (r.fero_version) parts.push(fmtVersion(r.fero_version));
       if (r.platform) parts.push(r.platform);
-      return parts.join(" · ") + (isLatest ? " (latest)" : "");
+      return parts.join(" · ");
     }
 
     function syncLatestSelectStyle() {
