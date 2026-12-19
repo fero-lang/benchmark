@@ -1,21 +1,21 @@
 {
   "schema_version": 1,
   "meta": {
-    "timestamp": "2026-12-19T01:16:56Z",
+    "timestamp": "2026-12-19T05:39:56Z",
     "machine": {
       "cpu": "12th Gen Intel(R) Core(TM) i9-12900K",
-      "arch": "AMD64",
+      "arch": "x86_64",
       "physical_cores": 16,
       "logical_cores": 24,
-      "cpu_base_mhz": 3200,
+      "cpu_base_mhz": 3187,
       "l2_cache_kb": 14336,
       "l3_cache_kb": 30720,
       "ram_gb": 63.7,
-      "os": "Windows 11 (Build 26320)",
+      "os": "Windows 11 Home (Build 26320)",
       "os_version": "10.0.26320",
-      "kernel": "Windows-11-10.0.26320-SP0"
+      "kernel": "Windows-10.0.26320.10270"
     },
-    "os": "Windows 11 (Build 26320) (AMD64)",
+    "os": "Windows 11 Home (Build 26320) (x86_64)",
     "cpu": "12th Gen Intel(R) Core(TM) i9-12900K",
     "cores": 24,
     "ram_gb": 63.7,
@@ -24,8 +24,8 @@
     "languages": {
       "fero": {
         "label": "Fero",
-        "version": "Fero 0.6.0",
-        "flags": "fero build",
+        "version": "Fero 0.7.0",
+        "flags": "fero build -s",
         "libraries": [
           {
             "lib": "compress 0.1.2",
@@ -46,7 +46,7 @@
             ]
           },
           {
-            "lib": "regex 0.1.2",
+            "lib": "regex 0.1.3",
             "benchmarks": [
               "regex_match"
             ]
@@ -56,7 +56,7 @@
       "rust": {
         "label": "Rust",
         "version": "rustc 1.100.0 (0ef1bc386 2026-11-09)",
-        "flags": "rustc -C opt-level=3",
+        "flags": "rustc -C opt-level=3 -C strip=symbols",
         "libraries": [
           {
             "lib": "flate2 1.1.11",
@@ -88,7 +88,7 @@
       "go": {
         "label": "Go",
         "version": "go version go1.23.1 windows/amd64",
-        "flags": "go build",
+        "flags": "go build -ldflags=\"-s -w\"",
         "libraries": []
       },
       "cpp": {
@@ -126,57 +126,57 @@
   },
   "summary": {
     "fero": {
-      "geomean_vs_fero": 1.0,
+      "geomean_vs_fero": 1,
       "by_category_vs_fero": {
-        "cpu": 1.0,
-        "memory": 1.0,
-        "concurrency": 1.0,
-        "io": 1.0
+        "cpu": 1,
+        "memory": 1,
+        "concurrency": 1,
+        "io": 1
       }
     },
     "rust": {
-      "geomean_vs_fero": 0.774,
+      "geomean_vs_fero": 0.824,
       "by_category_vs_fero": {
-        "cpu": 0.769,
-        "memory": 0.663,
-        "concurrency": 0.938,
-        "io": 0.96
+        "cpu": 0.812,
+        "memory": 0.741,
+        "concurrency": 1.013,
+        "io": 0.967
       }
     },
     "go": {
-      "geomean_vs_fero": 1.079,
+      "geomean_vs_fero": 1.13,
       "by_category_vs_fero": {
-        "cpu": 1.217,
-        "memory": 0.958,
-        "concurrency": 1.525,
-        "io": 0.756
+        "cpu": 1.287,
+        "memory": 1.017,
+        "concurrency": 1.613,
+        "io": 0.743
       }
     },
     "cpp": {
-      "geomean_vs_fero": 1.028,
+      "geomean_vs_fero": 1.095,
       "by_category_vs_fero": {
-        "cpu": 1.065,
-        "memory": 0.963,
-        "concurrency": 1.669,
-        "io": 0.86
+        "cpu": 1.124,
+        "memory": 1.117,
+        "concurrency": 1.695,
+        "io": 0.833
       }
     },
     "node": {
-      "geomean_vs_fero": 1.971,
+      "geomean_vs_fero": 2.143,
       "by_category_vs_fero": {
-        "cpu": 2.434,
-        "memory": 1.614,
-        "concurrency": 1.251,
-        "io": 1.477
+        "cpu": 2.647,
+        "memory": 1.877,
+        "concurrency": 1.352,
+        "io": 1.436
       }
     },
     "java": {
-      "geomean_vs_fero": 2.05,
+      "geomean_vs_fero": 2.194,
       "by_category_vs_fero": {
-        "cpu": 2.302,
-        "memory": 1.291,
-        "concurrency": 1.77,
-        "io": 3.043
+        "cpu": 2.422,
+        "memory": 1.542,
+        "concurrency": 1.884,
+        "io": 2.891
       }
     }
   },
@@ -189,105 +189,105 @@
       "checksum": "267914296",
       "results": {
         "fero": {
-          "median_ms": 663.59,
-          "mean_ms": 663.33,
-          "min_ms": 660.36,
-          "max_ms": 666.16,
-          "stddev_ms": 2.13,
+          "median_ms": 664.48,
+          "mean_ms": 665.47,
+          "min_ms": 662.92,
+          "max_ms": 670.98,
+          "stddev_ms": 3.27,
           "runs_ms": [
-            660.36,
-            663.59,
-            664.05,
-            662.48,
-            666.16
+            662.92,
+            664.48,
+            670.98,
+            663.26,
+            665.7
           ],
-          "peak_rss_mb": 4.33,
-          "compile_ms": 93.7,
-          "binary_kb": 171.5
+          "peak_rss_mb": 4.32,
+          "compile_ms": 97.7,
+          "binary_kb": 115
         },
         "rust": {
-          "median_ms": 445.22,
-          "mean_ms": 444.81,
-          "min_ms": 442.93,
-          "max_ms": 446.71,
-          "stddev_ms": 1.54,
+          "median_ms": 444.64,
+          "mean_ms": 445.99,
+          "min_ms": 443.75,
+          "max_ms": 448.62,
+          "stddev_ms": 2.33,
           "runs_ms": [
-            446.71,
-            445.63,
-            443.57,
-            445.22,
-            442.93
+            448.62,
+            448.41,
+            444.64,
+            444.53,
+            443.75
           ],
-          "peak_rss_mb": 4.46,
-          "compile_ms": 190.4,
+          "peak_rss_mb": 4.45,
+          "compile_ms": 198.5,
           "binary_kb": 127.5
         },
         "go": {
-          "median_ms": 850.07,
-          "mean_ms": 849.97,
-          "min_ms": 848.58,
-          "max_ms": 851.58,
-          "stddev_ms": 1.24,
+          "median_ms": 1464.2,
+          "mean_ms": 1254.52,
+          "min_ms": 911.28,
+          "max_ms": 1487.87,
+          "stddev_ms": 304.71,
           "runs_ms": [
-            851.58,
-            850.07,
-            848.93,
-            850.68,
-            848.58
+            911.28,
+            1487.87,
+            1464.2,
+            1478.65,
+            930.6
           ],
           "peak_rss_mb": 5.86,
-          "compile_ms": 737.8,
-          "binary_kb": 2168.0
+          "compile_ms": 2009.6,
+          "binary_kb": 1450
         },
         "cpp": {
-          "median_ms": 833.2,
-          "mean_ms": 833.03,
-          "min_ms": 829.9,
-          "max_ms": 835.62,
-          "stddev_ms": 2.05,
+          "median_ms": 838.93,
+          "mean_ms": 839.01,
+          "min_ms": 838.12,
+          "max_ms": 840.04,
+          "stddev_ms": 0.73,
           "runs_ms": [
-            833.2,
-            832.95,
-            833.49,
-            829.9,
-            835.62
+            840.04,
+            838.12,
+            839.33,
+            838.61,
+            838.93
           ],
           "peak_rss_mb": 4.09,
-          "compile_ms": 521.4,
-          "binary_kb": 242.0
+          "compile_ms": 541.1,
+          "binary_kb": 242
         },
         "node": {
-          "median_ms": 1680.84,
-          "mean_ms": 1680.63,
-          "min_ms": 1672.95,
-          "max_ms": 1689.69,
-          "stddev_ms": 6.31,
+          "median_ms": 1695.45,
+          "mean_ms": 1698.51,
+          "min_ms": 1693.27,
+          "max_ms": 1705.15,
+          "stddev_ms": 5.32,
           "runs_ms": [
-            1682.73,
-            1672.95,
-            1676.91,
-            1680.84,
-            1689.69
+            1693.27,
+            1695.4,
+            1705.15,
+            1695.45,
+            1703.28
           ],
-          "peak_rss_mb": 40.41,
-          "compile_ms": 0.0,
+          "peak_rss_mb": 40.34,
+          "compile_ms": 0,
           "binary_kb": 0.1
         },
         "java": {
-          "median_ms": 699.98,
-          "mean_ms": 699.81,
-          "min_ms": 697.32,
-          "max_ms": 701.52,
-          "stddev_ms": 1.79,
+          "median_ms": 704.27,
+          "mean_ms": 709.93,
+          "min_ms": 702.12,
+          "max_ms": 721.24,
+          "stddev_ms": 8.87,
           "runs_ms": [
-            701.52,
-            699.98,
-            701.43,
-            697.32,
-            698.79
+            704.26,
+            721.24,
+            702.12,
+            717.76,
+            704.27
           ],
-          "peak_rss_mb": 43.88,
-          "compile_ms": 354.3,
+          "peak_rss_mb": 43.82,
+          "compile_ms": 498.6,
           "binary_kb": 0.5
         }
       }
@@ -300,216 +300,216 @@
       "checksum": "3001134",
       "results": {
         "fero": {
-          "median_ms": 281.45,
-          "mean_ms": 283.22,
-          "min_ms": 274.96,
-          "max_ms": 292.0,
-          "stddev_ms": 7.4,
+          "median_ms": 294.7,
+          "mean_ms": 299.53,
+          "min_ms": 291.81,
+          "max_ms": 312.15,
+          "stddev_ms": 9.24,
           "runs_ms": [
-            289.77,
-            281.45,
-            292.0,
-            274.96,
-            277.94
+            292.45,
+            291.81,
+            306.53,
+            294.7,
+            312.15
           ],
-          "peak_rss_mb": 51.52,
-          "compile_ms": 108.3,
-          "binary_kb": 171.3
+          "peak_rss_mb": 51.53,
+          "compile_ms": 107,
+          "binary_kb": 114.5
         },
         "rust": {
-          "median_ms": 256.69,
-          "mean_ms": 258.51,
-          "min_ms": 230.19,
-          "max_ms": 296.87,
-          "stddev_ms": 27.13,
+          "median_ms": 295.04,
+          "mean_ms": 302.91,
+          "min_ms": 291.45,
+          "max_ms": 322.19,
+          "stddev_ms": 13.44,
           "runs_ms": [
-            272.19,
-            230.19,
-            236.59,
-            256.69,
-            296.87
+            311.82,
+            322.19,
+            295.04,
+            291.45,
+            294.04
           ],
-          "peak_rss_mb": 51.68,
-          "compile_ms": 204.2,
+          "peak_rss_mb": 51.66,
+          "compile_ms": 209.6,
           "binary_kb": 127.5
         },
         "go": {
-          "median_ms": 329.64,
-          "mean_ms": 326.24,
-          "min_ms": 279.95,
-          "max_ms": 387.34,
-          "stddev_ms": 43.34,
+          "median_ms": 307.75,
+          "mean_ms": 309.12,
+          "min_ms": 295.69,
+          "max_ms": 329.77,
+          "stddev_ms": 12.66,
           "runs_ms": [
-            290.12,
-            344.14,
-            387.34,
-            329.64,
-            279.95
+            329.77,
+            295.69,
+            303.4,
+            307.75,
+            308.97
           ],
-          "peak_rss_mb": 54.56,
-          "compile_ms": 722.4,
-          "binary_kb": 2168.5
+          "peak_rss_mb": 54.55,
+          "compile_ms": 1181.8,
+          "binary_kb": 1450
         },
         "cpp": {
-          "median_ms": 225.77,
-          "mean_ms": 242.13,
-          "min_ms": 212.59,
-          "max_ms": 275.36,
-          "stddev_ms": 29.75,
+          "median_ms": 301.69,
+          "mean_ms": 298.41,
+          "min_ms": 287.88,
+          "max_ms": 305.52,
+          "stddev_ms": 7.98,
           "runs_ms": [
-            273.11,
-            212.59,
-            225.77,
-            223.81,
-            275.36
+            301.69,
+            305.52,
+            304.89,
+            292.05,
+            287.88
           ],
-          "peak_rss_mb": 51.35,
-          "compile_ms": 519.3,
-          "binary_kb": 242.0
+          "peak_rss_mb": 51.34,
+          "compile_ms": 532.2,
+          "binary_kb": 242
         },
         "node": {
-          "median_ms": 318.91,
-          "mean_ms": 323.3,
-          "min_ms": 303.02,
-          "max_ms": 369.97,
-          "stddev_ms": 27.24,
+          "median_ms": 385.41,
+          "mean_ms": 385.01,
+          "min_ms": 370.7,
+          "max_ms": 398.13,
+          "stddev_ms": 10.42,
           "runs_ms": [
-            318.91,
-            369.97,
-            303.02,
-            304.64,
-            319.99
+            390.72,
+            398.13,
+            380.09,
+            385.41,
+            370.7
           ],
-          "peak_rss_mb": 88.2,
-          "compile_ms": 0.0,
+          "peak_rss_mb": 88.25,
+          "compile_ms": 0,
           "binary_kb": 0.3
         },
         "java": {
-          "median_ms": 312.06,
-          "mean_ms": 316.7,
-          "min_ms": 292.45,
-          "max_ms": 357.23,
-          "stddev_ms": 26.29,
+          "median_ms": 374,
+          "mean_ms": 379.86,
+          "min_ms": 360.61,
+          "max_ms": 404.26,
+          "stddev_ms": 16.73,
           "runs_ms": [
-            325.78,
-            357.23,
-            292.45,
-            312.06,
-            295.98
+            374,
+            404.26,
+            360.61,
+            387.92,
+            372.52
           ],
-          "peak_rss_mb": 92.12,
-          "compile_ms": 384.8,
+          "peak_rss_mb": 92.1,
+          "compile_ms": 402.1,
           "binary_kb": 0.6
         }
       }
     },
     {
       "id": "mandelbrot",
-      "name": "Mandelbrot (2000\u00d72000)",
+      "name": "Mandelbrot (2000×2000)",
       "category": "cpu",
-      "description": "2000\u00d72000 Mandelbrot set, max_iter=100 (f64)",
+      "description": "2000×2000 Mandelbrot set, max_iter=100 (f64)",
       "checksum": "83969698",
       "results": {
         "fero": {
-          "median_ms": 163.01,
-          "mean_ms": 162.52,
-          "min_ms": 161.27,
-          "max_ms": 163.66,
-          "stddev_ms": 1.1,
+          "median_ms": 161.08,
+          "mean_ms": 161.36,
+          "min_ms": 160.73,
+          "max_ms": 162.58,
+          "stddev_ms": 0.73,
           "runs_ms": [
-            161.27,
-            161.41,
-            163.01,
-            163.24,
-            163.66
+            161.46,
+            162.58,
+            160.93,
+            161.08,
+            160.73
           ],
-          "peak_rss_mb": 4.33,
-          "compile_ms": 93.6,
-          "binary_kb": 171.4
+          "peak_rss_mb": 4.32,
+          "compile_ms": 98.5,
+          "binary_kb": 115
         },
         "rust": {
-          "median_ms": 155.32,
-          "mean_ms": 155.32,
-          "min_ms": 154.48,
-          "max_ms": 156.43,
-          "stddev_ms": 0.72,
+          "median_ms": 155.44,
+          "mean_ms": 155.56,
+          "min_ms": 154.37,
+          "max_ms": 156.84,
+          "stddev_ms": 0.97,
           "runs_ms": [
-            155.32,
-            156.43,
-            154.99,
-            155.4,
-            154.48
+            154.98,
+            155.44,
+            154.37,
+            156.84,
+            156.16
           ],
-          "peak_rss_mb": 4.46,
-          "compile_ms": 209.1,
-          "binary_kb": 128.0
+          "peak_rss_mb": 4.45,
+          "compile_ms": 198.3,
+          "binary_kb": 128
         },
         "go": {
-          "median_ms": 168.9,
-          "mean_ms": 169.13,
-          "min_ms": 168.57,
-          "max_ms": 169.95,
-          "stddev_ms": 0.55,
+          "median_ms": 168.39,
+          "mean_ms": 168.36,
+          "min_ms": 167.47,
+          "max_ms": 169.31,
+          "stddev_ms": 0.66,
           "runs_ms": [
-            168.57,
-            168.82,
-            168.9,
-            169.95,
-            169.4
+            168.14,
+            169.31,
+            168.39,
+            168.48,
+            167.47
           ],
-          "peak_rss_mb": 5.83,
-          "compile_ms": 830.8,
-          "binary_kb": 2168.5
+          "peak_rss_mb": 5.82,
+          "compile_ms": 1282.5,
+          "binary_kb": 1450
         },
         "cpp": {
-          "median_ms": 158.94,
-          "mean_ms": 158.81,
-          "min_ms": 157.91,
-          "max_ms": 159.58,
-          "stddev_ms": 0.63,
+          "median_ms": 159.39,
+          "mean_ms": 159.27,
+          "min_ms": 158.39,
+          "max_ms": 159.98,
+          "stddev_ms": 0.73,
           "runs_ms": [
-            158.94,
-            159.08,
-            157.91,
-            158.53,
-            159.58
+            159.39,
+            158.39,
+            158.63,
+            159.94,
+            159.98
           ],
           "peak_rss_mb": 4.09,
-          "compile_ms": 503.0,
-          "binary_kb": 242.0
+          "compile_ms": 507.9,
+          "binary_kb": 242
         },
         "node": {
-          "median_ms": 216.56,
-          "mean_ms": 216.56,
-          "min_ms": 214.55,
-          "max_ms": 219.35,
-          "stddev_ms": 1.92,
+          "median_ms": 219.94,
+          "mean_ms": 219.19,
+          "min_ms": 217.68,
+          "max_ms": 220.35,
+          "stddev_ms": 1.37,
           "runs_ms": [
-            217.29,
-            219.35,
-            215.03,
-            216.56,
-            214.55
+            220.35,
+            219.94,
+            220.27,
+            217.68,
+            217.71
           ],
-          "peak_rss_mb": 42.22,
-          "compile_ms": 0.0,
+          "peak_rss_mb": 42.26,
+          "compile_ms": 0,
           "binary_kb": 0.5
         },
         "java": {
-          "median_ms": 219.71,
-          "mean_ms": 219.51,
-          "min_ms": 217.5,
-          "max_ms": 221.26,
-          "stddev_ms": 1.53,
+          "median_ms": 231.72,
+          "mean_ms": 227.26,
+          "min_ms": 218.42,
+          "max_ms": 234.21,
+          "stddev_ms": 7.46,
           "runs_ms": [
-            220.6,
-            218.48,
-            221.26,
-            219.71,
-            217.5
+            232.01,
+            234.21,
+            218.42,
+            219.93,
+            231.72
           ],
-          "peak_rss_mb": 44.14,
-          "compile_ms": 360.3,
+          "peak_rss_mb": 44.11,
+          "compile_ms": 369.7,
           "binary_kb": 0.7
         }
       }
@@ -522,217 +522,217 @@
       "checksum": "-0.169083",
       "results": {
         "fero": {
-          "median_ms": 195.45,
-          "mean_ms": 195.67,
-          "min_ms": 194.32,
-          "max_ms": 197.14,
-          "stddev_ms": 1.14,
+          "median_ms": 194.82,
+          "mean_ms": 195.54,
+          "min_ms": 194.57,
+          "max_ms": 198.44,
+          "stddev_ms": 1.64,
           "runs_ms": [
-            197.14,
-            195.45,
-            194.32,
-            194.97,
-            196.47
+            194.82,
+            195.17,
+            194.68,
+            194.57,
+            198.44
           ],
-          "peak_rss_mb": 4.37,
-          "compile_ms": 100.3,
-          "binary_kb": 232.8
+          "peak_rss_mb": 4.36,
+          "compile_ms": 100.8,
+          "binary_kb": 166
         },
         "rust": {
-          "median_ms": 133.67,
-          "mean_ms": 133.69,
-          "min_ms": 132.85,
-          "max_ms": 135.12,
-          "stddev_ms": 0.91,
+          "median_ms": 134.94,
+          "mean_ms": 134.74,
+          "min_ms": 133.65,
+          "max_ms": 135.68,
+          "stddev_ms": 0.77,
           "runs_ms": [
-            132.85,
-            132.96,
-            133.88,
-            133.67,
-            135.12
+            135.68,
+            133.65,
+            134.94,
+            135.09,
+            134.34
           ],
-          "peak_rss_mb": 4.48,
+          "peak_rss_mb": 4.46,
           "compile_ms": 232.1,
           "binary_kb": 153.5
         },
         "go": {
-          "median_ms": 293.1,
-          "mean_ms": 292.79,
-          "min_ms": 291.71,
-          "max_ms": 293.59,
-          "stddev_ms": 0.88,
+          "median_ms": 292.64,
+          "mean_ms": 292.84,
+          "min_ms": 291.69,
+          "max_ms": 294.52,
+          "stddev_ms": 1.04,
           "runs_ms": [
-            293.59,
-            291.99,
-            293.1,
-            293.54,
-            291.71
+            292.5,
+            292.84,
+            294.52,
+            291.69,
+            292.64
           ],
-          "peak_rss_mb": 5.84,
-          "compile_ms": 764.5,
-          "binary_kb": 2183.0
+          "peak_rss_mb": 5.83,
+          "compile_ms": 1461.6,
+          "binary_kb": 1460
         },
         "cpp": {
-          "median_ms": 195.29,
-          "mean_ms": 195.66,
-          "min_ms": 194.15,
-          "max_ms": 198.46,
-          "stddev_ms": 1.7,
+          "median_ms": 196.66,
+          "mean_ms": 197.21,
+          "min_ms": 196.42,
+          "max_ms": 198.82,
+          "stddev_ms": 0.99,
           "runs_ms": [
-            194.15,
-            198.46,
-            195.29,
-            194.53,
-            195.88
+            196.42,
+            196.66,
+            196.65,
+            198.82,
+            197.51
           ],
-          "peak_rss_mb": 4.0,
-          "compile_ms": 197.8,
-          "binary_kb": 138.0
+          "peak_rss_mb": 4,
+          "compile_ms": 208.7,
+          "binary_kb": 138
         },
         "node": {
-          "median_ms": 295.12,
-          "mean_ms": 296.86,
-          "min_ms": 293.63,
-          "max_ms": 300.86,
-          "stddev_ms": 3.51,
+          "median_ms": 304.69,
+          "mean_ms": 304.76,
+          "min_ms": 301.69,
+          "max_ms": 307.4,
+          "stddev_ms": 2.33,
           "runs_ms": [
-            300.47,
-            294.24,
-            293.63,
-            300.86,
-            295.12
+            306.62,
+            301.69,
+            307.4,
+            304.69,
+            303.4
           ],
-          "peak_rss_mb": 42.16,
-          "compile_ms": 0.0,
+          "peak_rss_mb": 42.22,
+          "compile_ms": 0,
           "binary_kb": 2.2
         },
         "java": {
-          "median_ms": 278.88,
-          "mean_ms": 274.3,
-          "min_ms": 266.1,
-          "max_ms": 280.01,
-          "stddev_ms": 6.93,
+          "median_ms": 278.28,
+          "mean_ms": 275.49,
+          "min_ms": 265.38,
+          "max_ms": 284.8,
+          "stddev_ms": 8.97,
           "runs_ms": [
-            266.1,
-            279.12,
-            267.37,
-            280.01,
-            278.88
+            266.66,
+            278.28,
+            282.34,
+            265.38,
+            284.8
           ],
-          "peak_rss_mb": 45.84,
-          "compile_ms": 397.9,
+          "peak_rss_mb": 45.73,
+          "compile_ms": 411.4,
           "binary_kb": 2.6
         }
       }
     },
     {
       "id": "matmul",
-      "name": "Matrix Multiply (512\u00b2)",
+      "name": "Matrix Multiply (512²)",
       "category": "cpu",
-      "description": "Dense 512\u00d7512 f64 matrix multiplication (ikj cache order)",
+      "description": "Dense 512×512 f64 matrix multiplication (ikj cache order)",
       "checksum": "125.8160",
       "results": {
         "fero": {
-          "median_ms": 27.57,
-          "mean_ms": 27.37,
-          "min_ms": 26.72,
-          "max_ms": 28.12,
-          "stddev_ms": 0.6,
+          "median_ms": 26.89,
+          "mean_ms": 26.46,
+          "min_ms": 24.42,
+          "max_ms": 27.95,
+          "stddev_ms": 1.36,
           "runs_ms": [
-            26.79,
-            27.57,
-            27.66,
-            26.72,
-            28.12
+            27.95,
+            27.15,
+            25.87,
+            24.42,
+            26.89
           ],
-          "peak_rss_mb": 9.89,
-          "compile_ms": 111.9,
-          "binary_kb": 235.7
+          "peak_rss_mb": 9.88,
+          "compile_ms": 104.8,
+          "binary_kb": 168
         },
         "rust": {
-          "median_ms": 28.71,
-          "mean_ms": 28.47,
-          "min_ms": 26.94,
-          "max_ms": 29.97,
-          "stddev_ms": 1.28,
+          "median_ms": 30.53,
+          "mean_ms": 29.56,
+          "min_ms": 26.86,
+          "max_ms": 31.3,
+          "stddev_ms": 1.99,
           "runs_ms": [
-            28.71,
-            26.94,
-            29.97,
-            29.33,
-            27.41
+            28.06,
+            30.53,
+            31.3,
+            31.07,
+            26.86
           ],
-          "peak_rss_mb": 10.02,
-          "compile_ms": 222.7,
+          "peak_rss_mb": 10.01,
+          "compile_ms": 220.5,
           "binary_kb": 150.5
         },
         "go": {
-          "median_ms": 74.03,
-          "mean_ms": 75.26,
-          "min_ms": 72.48,
-          "max_ms": 80.28,
-          "stddev_ms": 3.01,
+          "median_ms": 71.99,
+          "mean_ms": 71.88,
+          "min_ms": 71.07,
+          "max_ms": 72.54,
+          "stddev_ms": 0.68,
           "runs_ms": [
-            72.48,
-            74.03,
-            73.95,
-            80.28,
-            75.54
+            72.54,
+            71.28,
+            71.99,
+            72.49,
+            71.07
           ],
-          "peak_rss_mb": 12.94,
-          "compile_ms": 778.3,
-          "binary_kb": 2181.5
+          "peak_rss_mb": 12.8,
+          "compile_ms": 6129.3,
+          "binary_kb": 1459
         },
         "cpp": {
-          "median_ms": 38.13,
-          "mean_ms": 38.61,
-          "min_ms": 37.16,
-          "max_ms": 41.08,
-          "stddev_ms": 1.48,
+          "median_ms": 36.94,
+          "mean_ms": 37.2,
+          "min_ms": 36.58,
+          "max_ms": 38.43,
+          "stddev_ms": 0.77,
           "runs_ms": [
-            38.13,
-            38.63,
-            38.05,
-            41.08,
-            37.16
+            38.43,
+            36.6,
+            36.58,
+            36.94,
+            37.46
           ],
-          "peak_rss_mb": 9.59,
-          "compile_ms": 298.5,
+          "peak_rss_mb": 9.58,
+          "compile_ms": 301,
           "binary_kb": 147.5
         },
         "node": {
-          "median_ms": 194.1,
-          "mean_ms": 193.23,
-          "min_ms": 190.01,
-          "max_ms": 195.26,
-          "stddev_ms": 2.25,
+          "median_ms": 200.65,
+          "mean_ms": 199.17,
+          "min_ms": 194.83,
+          "max_ms": 202.78,
+          "stddev_ms": 3.29,
           "runs_ms": [
-            191.82,
-            190.01,
-            194.1,
-            194.98,
-            195.26
+            200.65,
+            202.78,
+            196.7,
+            194.83,
+            200.91
           ],
-          "peak_rss_mb": 48.29,
-          "compile_ms": 0.0,
+          "peak_rss_mb": 48.17,
+          "compile_ms": 0,
           "binary_kb": 0.6
         },
         "java": {
-          "median_ms": 140.36,
-          "mean_ms": 143.18,
-          "min_ms": 138.04,
-          "max_ms": 154.36,
-          "stddev_ms": 6.54,
+          "median_ms": 138.25,
+          "mean_ms": 136.91,
+          "min_ms": 125.68,
+          "max_ms": 141.63,
+          "stddev_ms": 6.48,
           "runs_ms": [
-            143.38,
-            138.04,
-            140.36,
-            154.36,
-            139.76
+            141.02,
+            137.98,
+            141.63,
+            125.68,
+            138.25
           ],
-          "peak_rss_mb": 51.64,
-          "compile_ms": 413.5,
-          "binary_kb": 1.0
+          "peak_rss_mb": 51.7,
+          "compile_ms": 411.1,
+          "binary_kb": 1
         }
       }
     },
@@ -744,105 +744,105 @@
       "checksum": "610:560000:15000:319:414",
       "results": {
         "fero": {
-          "median_ms": 70.28,
-          "mean_ms": 70.19,
-          "min_ms": 69.56,
-          "max_ms": 70.6,
-          "stddev_ms": 0.39,
+          "median_ms": 69.73,
+          "mean_ms": 70.41,
+          "min_ms": 69.2,
+          "max_ms": 72.71,
+          "stddev_ms": 1.43,
           "runs_ms": [
-            70.6,
-            70.12,
-            69.56,
-            70.28,
-            70.36
+            72.71,
+            69.2,
+            69.73,
+            70.86,
+            69.53
           ],
-          "peak_rss_mb": 9.0,
-          "compile_ms": 131.4,
-          "binary_kb": 261.7
+          "peak_rss_mb": 8.96,
+          "compile_ms": 137.1,
+          "binary_kb": 188.5
         },
         "rust": {
-          "median_ms": 42.6,
-          "mean_ms": 42.78,
-          "min_ms": 42.29,
-          "max_ms": 43.32,
-          "stddev_ms": 0.48,
+          "median_ms": 43.18,
+          "mean_ms": 43.25,
+          "min_ms": 42.61,
+          "max_ms": 44.1,
+          "stddev_ms": 0.59,
           "runs_ms": [
-            42.41,
-            42.6,
-            43.32,
-            43.25,
-            42.29
+            42.85,
+            42.61,
+            43.18,
+            43.52,
+            44.1
           ],
-          "peak_rss_mb": 8.41,
-          "compile_ms": 320.3,
+          "peak_rss_mb": 8.42,
+          "compile_ms": 317.9,
           "binary_kb": 145.5
         },
         "go": {
-          "median_ms": 51.2,
-          "mean_ms": 51.39,
-          "min_ms": 50.51,
-          "max_ms": 52.74,
-          "stddev_ms": 0.88,
+          "median_ms": 50.28,
+          "mean_ms": 50.39,
+          "min_ms": 49.4,
+          "max_ms": 51.4,
+          "stddev_ms": 0.72,
           "runs_ms": [
-            50.51,
-            52.74,
-            51.72,
-            50.81,
-            51.2
+            49.4,
+            51.4,
+            50.25,
+            50.28,
+            50.64
           ],
-          "peak_rss_mb": 25.23,
-          "compile_ms": 760.5,
-          "binary_kb": 2214.0
+          "peak_rss_mb": 25.33,
+          "compile_ms": 6148,
+          "binary_kb": 1483.5
         },
         "cpp": {
-          "median_ms": 29.61,
-          "mean_ms": 29.29,
-          "min_ms": 27.95,
-          "max_ms": 30.48,
-          "stddev_ms": 1.06,
+          "median_ms": 29.34,
+          "mean_ms": 29.3,
+          "min_ms": 28.63,
+          "max_ms": 29.94,
+          "stddev_ms": 0.47,
           "runs_ms": [
-            28.44,
-            30.0,
-            29.61,
-            30.48,
-            27.95
+            28.63,
+            29.34,
+            29.18,
+            29.4,
+            29.94
           ],
           "peak_rss_mb": 7.89,
-          "compile_ms": 690.9,
+          "compile_ms": 685.9,
           "binary_kb": 249.5
         },
         "node": {
-          "median_ms": 169.42,
-          "mean_ms": 170.23,
-          "min_ms": 166.92,
-          "max_ms": 174.56,
-          "stddev_ms": 3.23,
+          "median_ms": 179.21,
+          "mean_ms": 180.4,
+          "min_ms": 177.31,
+          "max_ms": 185.84,
+          "stddev_ms": 3.46,
           "runs_ms": [
-            172.51,
-            169.42,
-            174.56,
-            167.73,
-            166.92
+            179.21,
+            178.01,
+            185.84,
+            181.64,
+            177.31
           ],
-          "peak_rss_mb": 134.73,
-          "compile_ms": 0.0,
+          "peak_rss_mb": 134.82,
+          "compile_ms": 0,
           "binary_kb": 0.8
         },
         "java": {
-          "median_ms": 141.79,
-          "mean_ms": 145.9,
-          "min_ms": 139.89,
-          "max_ms": 155.55,
-          "stddev_ms": 7.48,
+          "median_ms": 142.09,
+          "mean_ms": 141.94,
+          "min_ms": 141.02,
+          "max_ms": 142.73,
+          "stddev_ms": 0.71,
           "runs_ms": [
-            155.55,
-            139.89,
-            152.35,
-            139.9,
-            141.79
+            141.43,
+            142.42,
+            142.09,
+            142.73,
+            141.02
           ],
-          "peak_rss_mb": 109.54,
-          "compile_ms": 479.1,
+          "peak_rss_mb": 109.67,
+          "compile_ms": 468.8,
           "binary_kb": 2.7
         }
       }
@@ -855,105 +855,105 @@
       "checksum": "-265566459833:-7577154",
       "results": {
         "fero": {
-          "median_ms": 53.86,
-          "mean_ms": 53.9,
-          "min_ms": 53.32,
-          "max_ms": 54.52,
-          "stddev_ms": 0.47,
+          "median_ms": 52.42,
+          "mean_ms": 53.36,
+          "min_ms": 52.27,
+          "max_ms": 56.01,
+          "stddev_ms": 1.62,
           "runs_ms": [
-            54.2,
-            53.32,
-            53.59,
-            54.52,
-            53.86
+            52.28,
+            53.83,
+            56.01,
+            52.27,
+            52.42
           ],
-          "peak_rss_mb": 4.39,
-          "compile_ms": 105.0,
-          "binary_kb": 272.4
+          "peak_rss_mb": 4.38,
+          "compile_ms": 117.1,
+          "binary_kb": 198
         },
         "rust": {
-          "median_ms": 36.84,
-          "mean_ms": 37.25,
-          "min_ms": 36.09,
-          "max_ms": 38.9,
-          "stddev_ms": 1.11,
+          "median_ms": 37.03,
+          "mean_ms": 37.48,
+          "min_ms": 36.53,
+          "max_ms": 39.08,
+          "stddev_ms": 1,
           "runs_ms": [
-            36.09,
-            36.61,
-            36.84,
-            38.9,
-            37.8
+            36.53,
+            37.77,
+            39.08,
+            36.99,
+            37.03
           ],
-          "peak_rss_mb": 4.5,
-          "compile_ms": 247.5,
+          "peak_rss_mb": 4.49,
+          "compile_ms": 247,
           "binary_kb": 170.5
         },
         "go": {
-          "median_ms": 65.64,
-          "mean_ms": 65.7,
-          "min_ms": 65.08,
-          "max_ms": 66.33,
-          "stddev_ms": 0.48,
+          "median_ms": 64.39,
+          "mean_ms": 64.32,
+          "min_ms": 64.16,
+          "max_ms": 64.45,
+          "stddev_ms": 0.13,
           "runs_ms": [
-            65.47,
-            65.64,
-            65.99,
-            65.08,
-            66.33
+            64.45,
+            64.39,
+            64.16,
+            64.41,
+            64.19
           ],
-          "peak_rss_mb": 5.89,
-          "compile_ms": 738.7,
-          "binary_kb": 2228.0
+          "peak_rss_mb": 5.88,
+          "compile_ms": 1219.8,
+          "binary_kb": 1489
         },
         "cpp": {
-          "median_ms": 38.92,
-          "mean_ms": 38.62,
-          "min_ms": 37.91,
-          "max_ms": 39.22,
-          "stddev_ms": 0.57,
+          "median_ms": 38.83,
+          "mean_ms": 39.18,
+          "min_ms": 38.31,
+          "max_ms": 41.22,
+          "stddev_ms": 1.18,
           "runs_ms": [
-            37.91,
-            38.14,
-            39.22,
-            38.92,
-            38.93
+            38.46,
+            38.31,
+            41.22,
+            38.83,
+            39.07
           ],
-          "peak_rss_mb": 4.12,
-          "compile_ms": 634.6,
-          "binary_kb": 372.0
+          "peak_rss_mb": 4.11,
+          "compile_ms": 639.9,
+          "binary_kb": 372
         },
         "node": {
-          "median_ms": 203.8,
-          "mean_ms": 203.47,
-          "min_ms": 201.41,
-          "max_ms": 205.04,
-          "stddev_ms": 1.35,
+          "median_ms": 211.75,
+          "mean_ms": 212.27,
+          "min_ms": 210.68,
+          "max_ms": 215.05,
+          "stddev_ms": 1.68,
           "runs_ms": [
-            204.05,
-            201.41,
-            203.06,
-            205.04,
-            203.8
+            212.45,
+            210.68,
+            211.42,
+            211.75,
+            215.05
           ],
-          "peak_rss_mb": 60.45,
-          "compile_ms": 0.0,
+          "peak_rss_mb": 60.52,
+          "compile_ms": 0,
           "binary_kb": 0.7
         },
         "java": {
-          "median_ms": 329.94,
-          "mean_ms": 329.56,
-          "min_ms": 312.27,
-          "max_ms": 340.85,
-          "stddev_ms": 11.95,
+          "median_ms": 337.55,
+          "mean_ms": 333.64,
+          "min_ms": 293.39,
+          "max_ms": 360.59,
+          "stddev_ms": 25.36,
           "runs_ms": [
-            324.33,
-            340.85,
-            312.27,
-            340.39,
-            329.94
+            360.59,
+            337.55,
+            347.49,
+            293.39,
+            329.19
           ],
-          "peak_rss_mb": 164.01,
-          "compile_ms": 400.0,
+          "peak_rss_mb": 166.09,
+          "compile_ms": 416.6,
           "binary_kb": 1.7
         }
       }
@@ -966,105 +966,105 @@
       "checksum": "43532108:1470:991",
       "results": {
         "fero": {
-          "median_ms": 36.33,
-          "mean_ms": 36.36,
-          "min_ms": 34.24,
-          "max_ms": 38.41,
-          "stddev_ms": 1.62,
+          "median_ms": 34.58,
+          "mean_ms": 33.22,
+          "min_ms": 29.55,
+          "max_ms": 35.65,
+          "stddev_ms": 2.74,
           "runs_ms": [
-            35.48,
-            38.41,
-            37.35,
-            36.33,
-            34.24
+            34.58,
+            31.05,
+            29.55,
+            35.25,
+            35.65
           ],
-          "peak_rss_mb": 11.65,
-          "compile_ms": 142.5,
-          "binary_kb": 185.9
+          "peak_rss_mb": 11.63,
+          "compile_ms": 123.5,
+          "binary_kb": 126.5
         },
         "rust": {
-          "median_ms": 19.77,
-          "mean_ms": 20.54,
-          "min_ms": 19.29,
-          "max_ms": 23.06,
-          "stddev_ms": 1.63,
+          "median_ms": 20.9,
+          "mean_ms": 21.11,
+          "min_ms": 19.14,
+          "max_ms": 22.62,
+          "stddev_ms": 1.49,
           "runs_ms": [
-            23.06,
-            21.27,
-            19.77,
-            19.3,
-            19.29
+            19.14,
+            20.34,
+            20.9,
+            22.55,
+            22.62
           ],
-          "peak_rss_mb": 11.53,
-          "compile_ms": 275.4,
-          "binary_kb": 131.0
+          "peak_rss_mb": 11.54,
+          "compile_ms": 284.4,
+          "binary_kb": 131
         },
         "go": {
-          "median_ms": 40.09,
-          "mean_ms": 39.75,
-          "min_ms": 37.35,
-          "max_ms": 41.92,
-          "stddev_ms": 1.71,
+          "median_ms": 40.58,
+          "mean_ms": 40.16,
+          "min_ms": 37.77,
+          "max_ms": 42.1,
+          "stddev_ms": 1.69,
           "runs_ms": [
-            38.93,
-            40.47,
-            41.92,
-            40.09,
-            37.35
+            42.1,
+            37.77,
+            41.13,
+            40.58,
+            39.23
           ],
-          "peak_rss_mb": 16.96,
-          "compile_ms": 732.8,
-          "binary_kb": 2192.5
+          "peak_rss_mb": 17.15,
+          "compile_ms": 6131.8,
+          "binary_kb": 1467
         },
         "cpp": {
-          "median_ms": 22.43,
-          "mean_ms": 22.4,
-          "min_ms": 20.78,
-          "max_ms": 23.7,
-          "stddev_ms": 1.05,
+          "median_ms": 23.01,
+          "mean_ms": 22.87,
+          "min_ms": 20.37,
+          "max_ms": 24.96,
+          "stddev_ms": 1.76,
           "runs_ms": [
-            20.78,
-            22.41,
-            22.7,
-            23.7,
-            22.43
+            20.37,
+            23.01,
+            22.07,
+            23.91,
+            24.96
           ],
-          "peak_rss_mb": 11.29,
-          "compile_ms": 635.7,
-          "binary_kb": 246.0
+          "peak_rss_mb": 11.27,
+          "compile_ms": 619.7,
+          "binary_kb": 246
         },
         "node": {
-          "median_ms": 110.12,
-          "mean_ms": 113.25,
-          "min_ms": 108.51,
-          "max_ms": 121.8,
-          "stddev_ms": 5.73,
+          "median_ms": 113.79,
+          "mean_ms": 114.52,
+          "min_ms": 111.82,
+          "max_ms": 118.75,
+          "stddev_ms": 2.84,
           "runs_ms": [
-            110.12,
-            116.51,
-            121.8,
-            109.32,
-            108.51
+            111.82,
+            112.36,
+            118.75,
+            113.79,
+            115.89
           ],
-          "peak_rss_mb": 48.79,
-          "compile_ms": 0.0,
+          "peak_rss_mb": 48.75,
+          "compile_ms": 0,
           "binary_kb": 2.2
         },
         "java": {
-          "median_ms": 110.64,
-          "mean_ms": 112.36,
-          "min_ms": 108.91,
-          "max_ms": 121.43,
-          "stddev_ms": 5.14,
+          "median_ms": 110.84,
+          "mean_ms": 110.34,
+          "min_ms": 107.82,
+          "max_ms": 112.52,
+          "stddev_ms": 1.78,
           "runs_ms": [
-            109.68,
-            121.43,
-            111.15,
-            108.91,
-            110.64
+            110.84,
+            107.82,
+            111.08,
+            109.46,
+            112.52
           ],
-          "peak_rss_mb": 52.96,
-          "compile_ms": 416.8,
+          "peak_rss_mb": 52.94,
+          "compile_ms": 416.9,
           "binary_kb": 2.6
         }
       }
@@ -1077,105 +1077,105 @@
       "checksum": "9a9b0c2208e156a20fecad8b7dd0993fd3a9a6b88828facf9cc6ed645d0f09e6",
       "results": {
         "fero": {
-          "median_ms": 64.29,
-          "mean_ms": 64.23,
-          "min_ms": 63.82,
-          "max_ms": 64.65,
-          "stddev_ms": 0.36,
+          "median_ms": 63.91,
+          "mean_ms": 64.12,
+          "min_ms": 63.47,
+          "max_ms": 64.96,
+          "stddev_ms": 0.57,
           "runs_ms": [
-            64.48,
-            63.82,
-            64.29,
-            64.65,
-            63.89
+            63.86,
+            64.4,
+            64.96,
+            63.47,
+            63.91
           ],
           "peak_rss_mb": 4.88,
-          "compile_ms": 980.1,
-          "binary_kb": 218.9
+          "compile_ms": 974.7,
+          "binary_kb": 145.5
         },
         "rust": {
-          "median_ms": 63.58,
-          "mean_ms": 63.67,
-          "min_ms": 62.96,
-          "max_ms": 64.44,
-          "stddev_ms": 0.56,
+          "median_ms": 63.61,
+          "mean_ms": 64.03,
+          "min_ms": 63.26,
+          "max_ms": 65.51,
+          "stddev_ms": 0.96,
           "runs_ms": [
-            63.98,
-            63.58,
-            62.96,
-            64.44,
-            63.4
+            63.29,
+            63.61,
+            64.49,
+            65.51,
+            63.26
           ],
-          "peak_rss_mb": 5.0,
-          "compile_ms": 2078.6,
+          "peak_rss_mb": 4.99,
+          "compile_ms": 2107.6,
           "binary_kb": 141.5
         },
         "go": {
-          "median_ms": 71.66,
-          "mean_ms": 71.58,
-          "min_ms": 70.89,
-          "max_ms": 72.03,
-          "stddev_ms": 0.44,
+          "median_ms": 70.16,
+          "mean_ms": 70.39,
+          "min_ms": 69.74,
+          "max_ms": 71.83,
+          "stddev_ms": 0.83,
           "runs_ms": [
-            71.47,
-            71.66,
-            71.82,
-            70.89,
-            72.03
+            69.94,
+            70.29,
+            71.83,
+            70.16,
+            69.74
           ],
-          "peak_rss_mb": 6.84,
-          "compile_ms": 789.1,
-          "binary_kb": 2196.0
+          "peak_rss_mb": 6.83,
+          "compile_ms": 1481.3,
+          "binary_kb": 1473.5
         },
         "cpp": {
-          "median_ms": 64.19,
-          "mean_ms": 65.1,
-          "min_ms": 64.15,
-          "max_ms": 68.31,
-          "stddev_ms": 1.81,
+          "median_ms": 64.7,
+          "mean_ms": 64.68,
+          "min_ms": 64.08,
+          "max_ms": 65.34,
+          "stddev_ms": 0.47,
           "runs_ms": [
-            64.16,
+            64.45,
+            65.34,
             64.7,
-            64.19,
-            64.15,
-            68.31
+            64.82,
+            64.08
           ],
-          "peak_rss_mb": 5.09,
-          "compile_ms": 378.2,
-          "binary_kb": 137.0
+          "peak_rss_mb": 5.08,
+          "compile_ms": 394.4,
+          "binary_kb": 137
         },
         "node": {
-          "median_ms": 114.79,
-          "mean_ms": 115.26,
-          "min_ms": 114.09,
-          "max_ms": 116.79,
-          "stddev_ms": 1.26,
+          "median_ms": 125.39,
+          "mean_ms": 124.48,
+          "min_ms": 119.05,
+          "max_ms": 128.25,
+          "stddev_ms": 3.5,
           "runs_ms": [
-            114.22,
-            114.79,
-            114.09,
-            116.42,
-            116.79
+            125.39,
+            123.4,
+            126.29,
+            119.05,
+            128.25
           ],
-          "peak_rss_mb": 42.05,
-          "compile_ms": 0.0,
+          "peak_rss_mb": 42.08,
+          "compile_ms": 0,
           "binary_kb": 0.4
         },
         "java": {
-          "median_ms": 171.4,
-          "mean_ms": 168.67,
-          "min_ms": 158.39,
-          "max_ms": 172.19,
-          "stddev_ms": 5.86,
+          "median_ms": 169.91,
+          "mean_ms": 166.68,
+          "min_ms": 158.02,
+          "max_ms": 174.72,
+          "stddev_ms": 7.66,
           "runs_ms": [
-            171.4,
-            169.36,
-            172.02,
-            172.19,
-            158.39
+            158.02,
+            169.91,
+            174.72,
+            171.74,
+            158.99
           ],
-          "peak_rss_mb": 49.8,
-          "compile_ms": 424.9,
+          "peak_rss_mb": 49.89,
+          "compile_ms": 442.8,
           "binary_kb": 1.3
         }
       }
@@ -1188,105 +1188,105 @@
       "checksum": "8388608:e912a7a49b388abf",
       "results": {
         "fero": {
-          "median_ms": 179.55,
-          "mean_ms": 179.31,
-          "min_ms": 178.02,
-          "max_ms": 179.79,
-          "stddev_ms": 0.74,
+          "median_ms": 174.35,
+          "mean_ms": 174.53,
+          "min_ms": 173.09,
+          "max_ms": 176.02,
+          "stddev_ms": 1.07,
           "runs_ms": [
-            178.02,
-            179.42,
-            179.55,
-            179.79,
-            179.77
+            176.02,
+            174.93,
+            174.35,
+            173.09,
+            174.26
           ],
           "peak_rss_mb": 29.75,
-          "compile_ms": 534.5,
-          "binary_kb": 393.8
+          "compile_ms": 508.2,
+          "binary_kb": 279.5
         },
         "rust": {
-          "median_ms": 169.58,
-          "mean_ms": 170.01,
-          "min_ms": 168.56,
-          "max_ms": 172.79,
-          "stddev_ms": 1.62,
+          "median_ms": 170.03,
+          "mean_ms": 170.15,
+          "min_ms": 169.36,
+          "max_ms": 171.34,
+          "stddev_ms": 0.81,
           "runs_ms": [
-            168.56,
-            169.73,
-            172.79,
-            169.4,
-            169.58
+            170.03,
+            169.36,
+            170.54,
+            169.5,
+            171.34
           ],
-          "peak_rss_mb": 21.71,
-          "compile_ms": 1339.0,
-          "binary_kb": 190.0
+          "peak_rss_mb": 21.69,
+          "compile_ms": 1345.9,
+          "binary_kb": 190
         },
         "go": {
-          "median_ms": 181.02,
-          "mean_ms": 182.66,
-          "min_ms": 180.24,
-          "max_ms": 186.6,
-          "stddev_ms": 2.78,
+          "median_ms": 178.44,
+          "mean_ms": 178.62,
+          "min_ms": 177.16,
+          "max_ms": 179.86,
+          "stddev_ms": 1.02,
           "runs_ms": [
-            186.6,
-            184.56,
-            180.24,
-            180.86,
-            181.02
+            178.44,
+            178.38,
+            179.28,
+            177.16,
+            179.86
           ],
           "peak_rss_mb": 44.38,
-          "compile_ms": 847.7,
-          "binary_kb": 2409.5
+          "compile_ms": 1316.3,
+          "binary_kb": 1613
         },
         "cpp": {
-          "median_ms": 203.05,
-          "mean_ms": 203.82,
-          "min_ms": 201.59,
-          "max_ms": 208.85,
-          "stddev_ms": 2.89,
+          "median_ms": 202.52,
+          "mean_ms": 202.47,
+          "min_ms": 201.51,
+          "max_ms": 203.46,
+          "stddev_ms": 0.82,
           "runs_ms": [
-            203.26,
-            203.05,
-            201.59,
-            202.33,
-            208.85
+            203.46,
+            203.07,
+            202.52,
+            201.81,
+            201.51
           ],
-          "peak_rss_mb": 28.42,
-          "compile_ms": 672.9,
+          "peak_rss_mb": 28.43,
+          "compile_ms": 653.1,
           "binary_kb": 197.5
         },
         "node": {
-          "median_ms": 763.67,
-          "mean_ms": 764.63,
-          "min_ms": 760.81,
-          "max_ms": 769.81,
-          "stddev_ms": 3.33,
+          "median_ms": 772.34,
+          "mean_ms": 769.88,
+          "min_ms": 761.83,
+          "max_ms": 777.89,
+          "stddev_ms": 7.1,
           "runs_ms": [
-            763.46,
-            765.42,
-            760.81,
-            769.81,
-            763.67
+            777.89,
+            772.34,
+            761.83,
+            774.33,
+            763.03
           ],
-          "peak_rss_mb": 68.17,
-          "compile_ms": 0.0,
+          "peak_rss_mb": 68.61,
+          "compile_ms": 0,
           "binary_kb": 2.5
         },
         "java": {
-          "median_ms": 265.11,
-          "mean_ms": 264.81,
-          "min_ms": 261.43,
-          "max_ms": 269.77,
-          "stddev_ms": 3.31,
+          "median_ms": 264.19,
+          "mean_ms": 264.77,
+          "min_ms": 262.33,
+          "max_ms": 268.2,
+          "stddev_ms": 2.17,
           "runs_ms": [
-            269.77,
-            262.13,
-            265.6,
-            261.43,
-            265.11
+            265.14,
+            262.33,
+            268.2,
+            264.19,
+            264
           ],
-          "peak_rss_mb": 69.14,
-          "compile_ms": 438.7,
+          "peak_rss_mb": 69.19,
+          "compile_ms": 447.8,
           "binary_kb": 3.9
         }
       }
@@ -1299,105 +1299,105 @@
       "checksum": "12000:86000:59976018",
       "results": {
         "fero": {
-          "median_ms": 34.76,
-          "mean_ms": 35.09,
-          "min_ms": 34.6,
-          "max_ms": 36.01,
-          "stddev_ms": 0.58,
+          "median_ms": 28.82,
+          "mean_ms": 28.35,
+          "min_ms": 27.14,
+          "max_ms": 29.31,
+          "stddev_ms": 1.1,
           "runs_ms": [
-            36.01,
-            34.76,
-            34.76,
-            34.6,
-            35.34
+            27.2,
+            27.14,
+            28.82,
+            29.3,
+            29.31
           ],
-          "peak_rss_mb": 8.33,
-          "compile_ms": 442.2,
-          "binary_kb": 654.1
+          "peak_rss_mb": 8.42,
+          "compile_ms": 492.3,
+          "binary_kb": 516
         },
         "rust": {
-          "median_ms": 21.98,
-          "mean_ms": 22.06,
-          "min_ms": 21.25,
-          "max_ms": 23.17,
-          "stddev_ms": 0.73,
+          "median_ms": 22.25,
+          "mean_ms": 22.03,
+          "min_ms": 21.15,
+          "max_ms": 22.47,
+          "stddev_ms": 0.52,
           "runs_ms": [
-            21.61,
-            21.98,
-            22.31,
-            21.25,
-            23.17
+            22.47,
+            22.25,
+            22.28,
+            21.15,
+            21.98
           ],
-          "peak_rss_mb": 7.93,
-          "compile_ms": 4727.8,
-          "binary_kb": 1672.0
+          "peak_rss_mb": 7.95,
+          "compile_ms": 4801.9,
+          "binary_kb": 1672
         },
         "go": {
-          "median_ms": 43.74,
-          "mean_ms": 44.76,
-          "min_ms": 42.08,
-          "max_ms": 49.49,
-          "stddev_ms": 2.91,
+          "median_ms": 40.97,
+          "mean_ms": 41.15,
+          "min_ms": 40.27,
+          "max_ms": 42.01,
+          "stddev_ms": 0.73,
           "runs_ms": [
-            49.49,
-            42.08,
-            43.74,
-            45.44,
-            43.05
+            40.27,
+            40.73,
+            40.97,
+            41.78,
+            42.01
           ],
-          "peak_rss_mb": 11.35,
-          "compile_ms": 743.9,
-          "binary_kb": 2607.5
+          "peak_rss_mb": 11.3,
+          "compile_ms": 6208,
+          "binary_kb": 1769
         },
         "cpp": {
-          "median_ms": 240.27,
-          "mean_ms": 242.74,
-          "min_ms": 238.75,
-          "max_ms": 250.28,
-          "stddev_ms": 4.86,
+          "median_ms": 241.72,
+          "mean_ms": 241.21,
+          "min_ms": 238.59,
+          "max_ms": 243.45,
+          "stddev_ms": 1.86,
           "runs_ms": [
-            239.48,
-            238.75,
-            240.27,
-            244.94,
-            250.28
+            242.07,
+            240.24,
+            243.45,
+            238.59,
+            241.72
           ],
           "peak_rss_mb": 6.79,
-          "compile_ms": 924.0,
-          "binary_kb": 295.0
+          "compile_ms": 905.8,
+          "binary_kb": 295
         },
         "node": {
-          "median_ms": 72.49,
-          "mean_ms": 72.0,
-          "min_ms": 68.66,
-          "max_ms": 73.61,
-          "stddev_ms": 2.01,
+          "median_ms": 81.44,
+          "mean_ms": 79.45,
+          "min_ms": 73.35,
+          "max_ms": 85.49,
+          "stddev_ms": 5.31,
           "runs_ms": [
-            71.83,
-            73.61,
-            68.66,
-            72.49,
-            73.44
+            74.42,
+            81.44,
+            82.56,
+            73.35,
+            85.49
           ],
-          "peak_rss_mb": 57.77,
-          "compile_ms": 0.0,
+          "peak_rss_mb": 58.06,
+          "compile_ms": 0,
           "binary_kb": 0.9
         },
         "java": {
-          "median_ms": 196.83,
-          "mean_ms": 195.38,
-          "min_ms": 187.16,
-          "max_ms": 203.85,
-          "stddev_ms": 7.19,
+          "median_ms": 201.54,
+          "mean_ms": 201.88,
+          "min_ms": 201.04,
+          "max_ms": 202.89,
+          "stddev_ms": 0.77,
           "runs_ms": [
-            187.16,
-            188.87,
-            200.2,
-            203.85,
-            196.83
+            201.04,
+            202.46,
+            202.89,
+            201.54,
+            201.44
           ],
-          "peak_rss_mb": 117.84,
-          "compile_ms": 412.0,
+          "peak_rss_mb": 119.83,
+          "compile_ms": 438.6,
           "binary_kb": 2.1
         }
       }
@@ -1410,105 +1410,105 @@
       "checksum": "29971806",
       "results": {
         "fero": {
-          "median_ms": 1061.28,
-          "mean_ms": 1055.91,
-          "min_ms": 1044.51,
-          "max_ms": 1062.3,
-          "stddev_ms": 8.29,
+          "median_ms": 1048.65,
+          "mean_ms": 1049.87,
+          "min_ms": 1046.98,
+          "max_ms": 1053.21,
+          "stddev_ms": 3.07,
           "runs_ms": [
-            1044.51,
-            1062.3,
-            1061.86,
-            1049.59,
-            1061.28
+            1053.11,
+            1047.4,
+            1048.65,
+            1046.98,
+            1053.21
           ],
-          "peak_rss_mb": 19.9,
-          "compile_ms": 99.2,
-          "binary_kb": 174.3
+          "peak_rss_mb": 19.91,
+          "compile_ms": 105.8,
+          "binary_kb": 119
         },
         "rust": {
-          "median_ms": 831.22,
-          "mean_ms": 831.18,
-          "min_ms": 825.43,
-          "max_ms": 835.92,
-          "stddev_ms": 4.43,
+          "median_ms": 833.78,
+          "mean_ms": 831.82,
+          "min_ms": 819.23,
+          "max_ms": 838.1,
+          "stddev_ms": 7.71,
           "runs_ms": [
-            835.02,
-            831.22,
-            825.43,
-            828.33,
-            835.92
+            833.78,
+            819.23,
+            830.33,
+            837.66,
+            838.1
           ],
           "peak_rss_mb": 20.1,
-          "compile_ms": 213.8,
-          "binary_kb": 130.0
+          "compile_ms": 210.8,
+          "binary_kb": 130
         },
         "go": {
-          "median_ms": 622.22,
-          "mean_ms": 623.82,
-          "min_ms": 617.94,
-          "max_ms": 632.6,
-          "stddev_ms": 5.43,
+          "median_ms": 629.12,
+          "mean_ms": 629.15,
+          "min_ms": 624.8,
+          "max_ms": 631.97,
+          "stddev_ms": 2.81,
           "runs_ms": [
-            632.6,
-            621.95,
-            624.37,
-            617.94,
-            622.22
+            631.97,
+            628.65,
+            631.23,
+            629.12,
+            624.8
           ],
-          "peak_rss_mb": 27.15,
-          "compile_ms": 777.3,
-          "binary_kb": 2169.5
+          "peak_rss_mb": 24.84,
+          "compile_ms": 6165.3,
+          "binary_kb": 1451
         },
         "cpp": {
-          "median_ms": 834.86,
-          "mean_ms": 839.86,
-          "min_ms": 833.52,
-          "max_ms": 861.55,
-          "stddev_ms": 12.14,
+          "median_ms": 837.32,
+          "mean_ms": 837.26,
+          "min_ms": 833.6,
+          "max_ms": 841.7,
+          "stddev_ms": 2.94,
           "runs_ms": [
-            861.55,
-            834.42,
-            833.52,
-            834.86,
-            834.96
+            837.32,
+            841.7,
+            836.12,
+            833.6,
+            837.54
           ],
           "peak_rss_mb": 19.8,
-          "compile_ms": 505.5,
+          "compile_ms": 526.5,
           "binary_kb": 242.5
         },
         "node": {
-          "median_ms": 309.22,
-          "mean_ms": 311.21,
-          "min_ms": 294.6,
-          "max_ms": 331.26,
-          "stddev_ms": 14.45,
+          "median_ms": 319.08,
+          "mean_ms": 320.35,
+          "min_ms": 316.57,
+          "max_ms": 323.8,
+          "stddev_ms": 3.16,
           "runs_ms": [
-            294.6,
-            309.22,
-            319.2,
-            331.26,
-            301.78
+            316.57,
+            323.5,
+            323.8,
+            319.08,
+            318.83
           ],
-          "peak_rss_mb": 98.08,
-          "compile_ms": 0.0,
+          "peak_rss_mb": 98.04,
+          "compile_ms": 0,
           "binary_kb": 0.6
         },
         "java": {
-          "median_ms": 217.52,
-          "mean_ms": 217.52,
-          "min_ms": 215.4,
-          "max_ms": 218.89,
-          "stddev_ms": 1.35,
+          "median_ms": 234.2,
+          "mean_ms": 234.35,
+          "min_ms": 233.01,
+          "max_ms": 236.03,
+          "stddev_ms": 1.1,
           "runs_ms": [
-            217.52,
-            218.89,
-            217.34,
-            218.46,
-            215.4
+            234.61,
+            233.01,
+            234.2,
+            236.03,
+            233.91
           ],
-          "peak_rss_mb": 345.71,
-          "compile_ms": 361.4,
+          "peak_rss_mb": 345.79,
+          "compile_ms": 376.2,
           "binary_kb": 1.3
         }
       }
@@ -1521,105 +1521,105 @@
       "checksum": "1074631817",
       "results": {
         "fero": {
-          "median_ms": 75.49,
-          "mean_ms": 75.47,
-          "min_ms": 74.7,
-          "max_ms": 76.09,
-          "stddev_ms": 0.6,
+          "median_ms": 65.1,
+          "mean_ms": 65.24,
+          "min_ms": 64.64,
+          "max_ms": 66.35,
+          "stddev_ms": 0.66,
           "runs_ms": [
-            74.7,
-            76.09,
-            75.49,
-            75.04,
-            76.0
+            64.9,
+            65.22,
+            64.64,
+            65.1,
+            66.35
           ],
           "peak_rss_mb": 15.78,
-          "compile_ms": 116.2,
-          "binary_kb": 184.0
+          "compile_ms": 126.4,
+          "binary_kb": 123.5
         },
         "rust": {
-          "median_ms": 40.61,
-          "mean_ms": 40.55,
-          "min_ms": 38.76,
-          "max_ms": 41.87,
-          "stddev_ms": 1.16,
+          "median_ms": 40.82,
+          "mean_ms": 40.83,
+          "min_ms": 39.13,
+          "max_ms": 43.07,
+          "stddev_ms": 1.48,
           "runs_ms": [
-            41.87,
-            38.76,
-            40.35,
-            41.18,
-            40.61
+            39.96,
+            41.17,
+            40.82,
+            43.07,
+            39.13
           ],
-          "peak_rss_mb": 19.22,
-          "compile_ms": 337.0,
-          "binary_kb": 135.0
+          "peak_rss_mb": 19.21,
+          "compile_ms": 324.6,
+          "binary_kb": 135
         },
         "go": {
-          "median_ms": 144.53,
-          "mean_ms": 144.06,
-          "min_ms": 141.9,
-          "max_ms": 146.11,
-          "stddev_ms": 1.69,
+          "median_ms": 137.07,
+          "mean_ms": 136.87,
+          "min_ms": 136.3,
+          "max_ms": 137.38,
+          "stddev_ms": 0.45,
           "runs_ms": [
-            141.9,
-            144.95,
-            146.11,
-            142.8,
-            144.53
+            136.51,
+            137.07,
+            137.38,
+            136.3,
+            137.11
           ],
-          "peak_rss_mb": 14.5,
-          "compile_ms": 931.1,
-          "binary_kb": 2182.0
+          "peak_rss_mb": 14.56,
+          "compile_ms": 1223.6,
+          "binary_kb": 1458
         },
         "cpp": {
-          "median_ms": 134.0,
-          "mean_ms": 133.43,
-          "min_ms": 131.75,
-          "max_ms": 134.89,
-          "stddev_ms": 1.45,
+          "median_ms": 133.88,
+          "mean_ms": 133.91,
+          "min_ms": 133.1,
+          "max_ms": 134.57,
+          "stddev_ms": 0.61,
           "runs_ms": [
-            134.0,
-            131.75,
-            134.49,
-            132.0,
-            134.89
+            133.1,
+            133.88,
+            133.58,
+            134.44,
+            134.57
           ],
-          "peak_rss_mb": 11.29,
-          "compile_ms": 635.5,
+          "peak_rss_mb": 11.28,
+          "compile_ms": 601.8,
           "binary_kb": 243.5
         },
         "node": {
-          "median_ms": 187.88,
-          "mean_ms": 187.07,
-          "min_ms": 184.22,
-          "max_ms": 190.69,
-          "stddev_ms": 2.68,
+          "median_ms": 189.03,
+          "mean_ms": 187.8,
+          "min_ms": 182.73,
+          "max_ms": 192.33,
+          "stddev_ms": 4.04,
           "runs_ms": [
-            190.69,
-            184.22,
-            187.88,
-            187.96,
-            184.59
+            189.03,
+            190.39,
+            184.51,
+            182.73,
+            192.33
           ],
-          "peak_rss_mb": 48.9,
-          "compile_ms": 0.0,
+          "peak_rss_mb": 48.91,
+          "compile_ms": 0,
           "binary_kb": 0.2
         },
         "java": {
-          "median_ms": 202.68,
-          "mean_ms": 208.15,
-          "min_ms": 199.95,
-          "max_ms": 218.46,
-          "stddev_ms": 9.45,
+          "median_ms": 203.21,
+          "mean_ms": 200.21,
+          "min_ms": 187.31,
+          "max_ms": 204.34,
+          "stddev_ms": 7.23,
           "runs_ms": [
-            218.46,
-            199.95,
-            218.45,
-            201.22,
-            202.68
+            202.81,
+            187.31,
+            203.37,
+            204.34,
+            203.21
           ],
-          "peak_rss_mb": 54.07,
-          "compile_ms": 425.2,
+          "peak_rss_mb": 54.14,
+          "compile_ms": 393.1,
           "binary_kb": 0.6
         }
       }
@@ -1632,105 +1632,105 @@
       "checksum": "k_000026c36ee2_c61:k_80000eb94bf6_a49:k_ffff8105c44d_f12:0534760d9b2c1acf",
       "results": {
         "fero": {
-          "median_ms": 128.62,
-          "mean_ms": 132.11,
-          "min_ms": 122.45,
-          "max_ms": 146.09,
-          "stddev_ms": 10.81,
+          "median_ms": 95.13,
+          "mean_ms": 97.7,
+          "min_ms": 88.85,
+          "max_ms": 107,
+          "stddev_ms": 7.29,
           "runs_ms": [
-            122.45,
-            122.58,
-            146.09,
-            128.62,
-            140.83
+            107,
+            88.85,
+            94.32,
+            103.18,
+            95.13
           ],
-          "peak_rss_mb": 24.32,
-          "compile_ms": 127.3,
-          "binary_kb": 206.1
+          "peak_rss_mb": 24.33,
+          "compile_ms": 147.3,
+          "binary_kb": 140
         },
         "rust": {
-          "median_ms": 75.56,
-          "mean_ms": 76.62,
-          "min_ms": 62.52,
-          "max_ms": 93.38,
-          "stddev_ms": 11.19,
+          "median_ms": 67.29,
+          "mean_ms": 64.04,
+          "min_ms": 50.7,
+          "max_ms": 72.65,
+          "stddev_ms": 9.37,
           "runs_ms": [
-            78.84,
-            62.52,
-            72.77,
-            93.38,
-            75.56
+            67.29,
+            71.38,
+            50.7,
+            58.16,
+            72.65
           ],
           "peak_rss_mb": 26.93,
-          "compile_ms": 360.7,
-          "binary_kb": 137.0
+          "compile_ms": 348.8,
+          "binary_kb": 137
         },
         "go": {
-          "median_ms": 78.95,
-          "mean_ms": 79.35,
-          "min_ms": 75.32,
-          "max_ms": 86.96,
-          "stddev_ms": 4.61,
+          "median_ms": 67.17,
+          "mean_ms": 67.36,
+          "min_ms": 64.05,
+          "max_ms": 72.87,
+          "stddev_ms": 3.42,
           "runs_ms": [
-            86.96,
-            75.32,
-            76.08,
-            78.95,
-            79.42
+            67.68,
+            64.05,
+            65.01,
+            72.87,
+            67.17
           ],
-          "peak_rss_mb": 18.81,
-          "compile_ms": 833.8,
-          "binary_kb": 2202.0
+          "peak_rss_mb": 18.79,
+          "compile_ms": 1244.1,
+          "binary_kb": 1471
         },
         "cpp": {
-          "median_ms": 113.6,
-          "mean_ms": 112.51,
-          "min_ms": 99.79,
-          "max_ms": 121.67,
-          "stddev_ms": 7.92,
+          "median_ms": 92.3,
+          "mean_ms": 91.72,
+          "min_ms": 78.63,
+          "max_ms": 102.81,
+          "stddev_ms": 9.59,
           "runs_ms": [
-            99.79,
-            114.31,
-            113.16,
-            113.6,
-            121.67
+            78.63,
+            98.44,
+            86.44,
+            92.3,
+            102.81
           ],
-          "peak_rss_mb": 26.7,
-          "compile_ms": 752.8,
-          "binary_kb": 250.0
+          "peak_rss_mb": 26.71,
+          "compile_ms": 677.7,
+          "binary_kb": 250
         },
         "node": {
-          "median_ms": 569.56,
-          "mean_ms": 566.41,
-          "min_ms": 541.78,
-          "max_ms": 583.64,
-          "stddev_ms": 17.2,
+          "median_ms": 542.24,
+          "mean_ms": 545.13,
+          "min_ms": 533.09,
+          "max_ms": 557.38,
+          "stddev_ms": 10.82,
           "runs_ms": [
-            583.64,
-            557.09,
-            541.78,
-            569.56,
-            579.97
+            542.24,
+            537.49,
+            557.38,
+            555.44,
+            533.09
           ],
-          "peak_rss_mb": 143.67,
-          "compile_ms": 0.0,
+          "peak_rss_mb": 143.64,
+          "compile_ms": 0,
           "binary_kb": 0.7
         },
         "java": {
-          "median_ms": 234.55,
-          "mean_ms": 246.21,
-          "min_ms": 231.26,
-          "max_ms": 282.89,
-          "stddev_ms": 21.98,
+          "median_ms": 260.87,
+          "mean_ms": 257.61,
+          "min_ms": 232.04,
+          "max_ms": 280.2,
+          "stddev_ms": 17.85,
           "runs_ms": [
-            282.89,
-            231.26,
-            250.58,
-            234.55,
-            231.76
+            264.53,
+            232.04,
+            250.4,
+            260.87,
+            280.2
           ],
-          "peak_rss_mb": 73.11,
-          "compile_ms": 442.5,
+          "peak_rss_mb": 72.92,
+          "compile_ms": 387.5,
           "binary_kb": 1.2
         }
       }
@@ -1743,106 +1743,106 @@
       "checksum": "187499750000",
       "results": {
         "fero": {
-          "median_ms": 100.27,
-          "mean_ms": 103.1,
-          "min_ms": 88.72,
-          "max_ms": 118.84,
-          "stddev_ms": 12.78,
+          "median_ms": 108.76,
+          "mean_ms": 101.97,
+          "min_ms": 79.79,
+          "max_ms": 120.91,
+          "stddev_ms": 18.48,
           "runs_ms": [
-            100.27,
-            118.84,
-            88.72,
-            113.59,
-            94.09
+            115.41,
+            79.79,
+            120.91,
+            85,
+            108.76
           ],
-          "peak_rss_mb": 30.95,
-          "compile_ms": 120.4,
-          "binary_kb": 189.5
+          "peak_rss_mb": 30.94,
+          "compile_ms": 122.7,
+          "binary_kb": 127.5
         },
         "rust": {
-          "median_ms": 82.81,
-          "mean_ms": 90.08,
-          "min_ms": 81.06,
-          "max_ms": 106.02,
-          "stddev_ms": 11.48,
+          "median_ms": 79.54,
+          "mean_ms": 78.78,
+          "min_ms": 61.88,
+          "max_ms": 92.81,
+          "stddev_ms": 11.2,
           "runs_ms": [
-            98.6,
-            81.06,
-            81.92,
-            106.02,
-            82.81
+            82.72,
+            79.54,
+            61.88,
+            92.81,
+            76.97
           ],
           "peak_rss_mb": 30.7,
-          "compile_ms": 372.9,
+          "compile_ms": 358.2,
           "binary_kb": 132.5
         },
         "go": {
-          "median_ms": 112.72,
-          "mean_ms": 109.02,
-          "min_ms": 91.62,
-          "max_ms": 123.48,
-          "stddev_ms": 14.79,
+          "median_ms": 95.93,
+          "mean_ms": 101.3,
+          "min_ms": 84.34,
+          "max_ms": 120.44,
+          "stddev_ms": 14.72,
           "runs_ms": [
-            123.48,
-            91.62,
-            121.85,
-            95.43,
-            112.72
+            93.45,
+            120.44,
+            84.34,
+            112.33,
+            95.93
           ],
-          "peak_rss_mb": 46.04,
-          "compile_ms": 786.6,
-          "binary_kb": 2171.5
+          "peak_rss_mb": 45.9,
+          "compile_ms": 6161.4,
+          "binary_kb": 1452.5
         },
         "cpp": {
-          "median_ms": 142.25,
-          "mean_ms": 134.37,
-          "min_ms": 116.0,
-          "max_ms": 152.31,
-          "stddev_ms": 16.32,
+          "median_ms": 158.61,
+          "mean_ms": 153.55,
+          "min_ms": 123.91,
+          "max_ms": 169.27,
+          "stddev_ms": 17.61,
           "runs_ms": [
-            118.09,
-            142.25,
-            116.0,
-            152.31,
-            143.22
+            162.99,
+            152.95,
+            169.27,
+            158.61,
+            123.91
           ],
           "peak_rss_mb": 34.73,
-          "compile_ms": 604.6,
+          "compile_ms": 603,
           "binary_kb": 245.5
         },
         "node": {
-          "median_ms": 173.34,
-          "mean_ms": 179.4,
-          "min_ms": 135.05,
-          "max_ms": 223.85,
-          "stddev_ms": 33.23,
+          "median_ms": 163.25,
+          "mean_ms": 154.11,
+          "min_ms": 135.79,
+          "max_ms": 168.98,
+          "stddev_ms": 15.96,
           "runs_ms": [
-            167.89,
-            135.05,
-            196.86,
-            223.85,
-            173.34
+            164.72,
+            135.79,
+            168.98,
+            163.25,
+            137.81
           ],
-          "peak_rss_mb": 80.46,
-          "compile_ms": 0.0,
+          "peak_rss_mb": 80.68,
+          "compile_ms": 0,
           "binary_kb": 0.5
         },
         "java": {
-          "median_ms": 216.86,
-          "mean_ms": 215.2,
-          "min_ms": 202.41,
-          "max_ms": 222.41,
-          "stddev_ms": 7.61,
+          "median_ms": 186.36,
+          "mean_ms": 183.75,
+          "min_ms": 168.5,
+          "max_ms": 201.91,
+          "stddev_ms": 13.21,
           "runs_ms": [
-            215.46,
-            202.41,
-            216.86,
-            218.85,
-            222.41
+            201.91,
+            173.43,
+            168.5,
+            188.54,
+            186.36
           ],
-          "peak_rss_mb": 139.23,
-          "compile_ms": 430.7,
-          "binary_kb": 1.0
+          "peak_rss_mb": 139.14,
+          "compile_ms": 413.2,
+          "binary_kb": 1
         }
       }
     },
@@ -1854,105 +1854,105 @@
       "checksum": "869967264",
       "results": {
         "fero": {
-          "median_ms": 130.0,
-          "mean_ms": 127.48,
-          "min_ms": 120.83,
-          "max_ms": 130.1,
-          "stddev_ms": 4.04,
+          "median_ms": 86.94,
+          "mean_ms": 88.64,
+          "min_ms": 73.37,
+          "max_ms": 101.98,
+          "stddev_ms": 12.14,
           "runs_ms": [
-            130.0,
-            130.06,
-            120.83,
-            130.1,
-            126.38
+            101.98,
+            73.37,
+            86.94,
+            99.67,
+            81.27
           ],
-          "peak_rss_mb": 21.62,
-          "compile_ms": 122.8,
-          "binary_kb": 175.2
+          "peak_rss_mb": 21.18,
+          "compile_ms": 116.2,
+          "binary_kb": 116
         },
         "rust": {
-          "median_ms": 81.34,
-          "mean_ms": 89.03,
-          "min_ms": 74.4,
-          "max_ms": 110.23,
-          "stddev_ms": 16.01,
+          "median_ms": 75.46,
+          "mean_ms": 89.36,
+          "min_ms": 67.72,
+          "max_ms": 116.53,
+          "stddev_ms": 24.27,
           "runs_ms": [
-            101.89,
-            77.28,
-            110.23,
-            81.34,
-            74.4
+            115,
+            75.46,
+            67.72,
+            116.53,
+            72.07
           ],
-          "peak_rss_mb": 21.59,
-          "compile_ms": 233.2,
+          "peak_rss_mb": 21.61,
+          "compile_ms": 233,
           "binary_kb": 128.5
         },
         "go": {
-          "median_ms": 135.29,
-          "mean_ms": 130.42,
-          "min_ms": 112.56,
-          "max_ms": 140.93,
-          "stddev_ms": 11.97,
+          "median_ms": 120.2,
+          "mean_ms": 124.61,
+          "min_ms": 112.9,
+          "max_ms": 139.03,
+          "stddev_ms": 10.97,
           "runs_ms": [
-            140.93,
-            124.04,
-            135.29,
-            112.56,
-            139.3
+            133.07,
+            117.86,
+            139.03,
+            112.9,
+            120.2
           ],
-          "peak_rss_mb": 45.23,
-          "compile_ms": 760.3,
-          "binary_kb": 2168.5
+          "peak_rss_mb": 45.12,
+          "compile_ms": 6127.7,
+          "binary_kb": 1450
         },
         "cpp": {
-          "median_ms": 61.43,
-          "mean_ms": 66.8,
-          "min_ms": 59.88,
-          "max_ms": 88.02,
-          "stddev_ms": 11.92,
+          "median_ms": 65.07,
+          "mean_ms": 72.13,
+          "min_ms": 59.82,
+          "max_ms": 89.39,
+          "stddev_ms": 14.03,
           "runs_ms": [
-            61.43,
-            59.88,
-            88.02,
-            63.28,
-            61.41
+            59.82,
+            85.15,
+            89.39,
+            61.23,
+            65.07
           ],
-          "peak_rss_mb": 21.56,
-          "compile_ms": 549.5,
-          "binary_kb": 243.0
+          "peak_rss_mb": 21.19,
+          "compile_ms": 569.5,
+          "binary_kb": 243
         },
         "node": {
-          "median_ms": 256.39,
-          "mean_ms": 256.59,
-          "min_ms": 239.93,
-          "max_ms": 287.17,
-          "stddev_ms": 18.73,
+          "median_ms": 267.95,
+          "mean_ms": 270.29,
+          "min_ms": 257.96,
+          "max_ms": 285.68,
+          "stddev_ms": 10.28,
           "runs_ms": [
-            287.17,
-            242.8,
-            256.67,
-            256.39,
-            239.93
+            257.96,
+            285.68,
+            266.19,
+            273.66,
+            267.95
           ],
-          "peak_rss_mb": 105.14,
-          "compile_ms": 0.0,
+          "peak_rss_mb": 104.44,
+          "compile_ms": 0,
           "binary_kb": 0.6
         },
         "java": {
-          "median_ms": 214.63,
-          "mean_ms": 210.75,
-          "min_ms": 201.54,
-          "max_ms": 217.76,
-          "stddev_ms": 8.24,
+          "median_ms": 231.62,
+          "mean_ms": 229.59,
+          "min_ms": 217.66,
+          "max_ms": 234.52,
+          "stddev_ms": 6.94,
           "runs_ms": [
-            201.54,
-            202.12,
-            214.63,
-            217.76,
-            217.7
+            234.27,
+            229.89,
+            234.52,
+            217.66,
+            231.62
           ],
-          "peak_rss_mb": 420.81,
-          "compile_ms": 353.2,
+          "peak_rss_mb": 420.51,
+          "compile_ms": 381.9,
           "binary_kb": 0.8
         }
       }
@@ -1965,105 +1965,105 @@
       "checksum": "1270607",
       "results": {
         "fero": {
-          "median_ms": 384.33,
-          "mean_ms": 381.69,
-          "min_ms": 361.69,
-          "max_ms": 400.77,
-          "stddev_ms": 18.97,
+          "median_ms": 363.2,
+          "mean_ms": 365.22,
+          "min_ms": 348.2,
+          "max_ms": 383.05,
+          "stddev_ms": 13.44,
           "runs_ms": [
-            399.09,
-            362.59,
-            361.69,
-            384.33,
-            400.77
+            348.2,
+            363.2,
+            358.38,
+            383.05,
+            373.26
           ],
           "peak_rss_mb": 4.38,
-          "compile_ms": 131.7,
-          "binary_kb": 247.0
+          "compile_ms": 133.5,
+          "binary_kb": 165.5
         },
         "rust": {
-          "median_ms": 360.44,
-          "mean_ms": 370.97,
-          "min_ms": 346.14,
-          "max_ms": 402.29,
-          "stddev_ms": 25.28,
+          "median_ms": 368.05,
+          "mean_ms": 375.11,
+          "min_ms": 347.66,
+          "max_ms": 431.43,
+          "stddev_ms": 33.2,
           "runs_ms": [
-            352.5,
-            346.14,
-            360.44,
-            393.49,
-            402.29
+            374.1,
+            347.66,
+            354.31,
+            368.05,
+            431.43
           ],
           "peak_rss_mb": 4.54,
-          "compile_ms": 330.9,
+          "compile_ms": 341.3,
           "binary_kb": 155.5
         },
         "go": {
-          "median_ms": 586.09,
-          "mean_ms": 588.56,
-          "min_ms": 578.13,
-          "max_ms": 604.54,
-          "stddev_ms": 10.0,
+          "median_ms": 585.73,
+          "mean_ms": 588.63,
+          "min_ms": 582.36,
+          "max_ms": 595.13,
+          "stddev_ms": 5.75,
           "runs_ms": [
-            586.09,
-            583.47,
-            590.57,
-            578.13,
-            604.54
+            594.37,
+            582.36,
+            585.73,
+            595.13,
+            585.55
           ],
-          "peak_rss_mb": 6.21,
-          "compile_ms": 758.7,
-          "binary_kb": 2173.0
+          "peak_rss_mb": 6.12,
+          "compile_ms": 4366.3,
+          "binary_kb": 1454
         },
         "cpp": {
-          "median_ms": 641.58,
-          "mean_ms": 650.15,
-          "min_ms": 604.55,
-          "max_ms": 722.11,
-          "stddev_ms": 44.87,
+          "median_ms": 615.68,
+          "mean_ms": 624.98,
+          "min_ms": 597.81,
+          "max_ms": 665.08,
+          "stddev_ms": 27.81,
           "runs_ms": [
-            641.58,
-            658.06,
-            604.55,
-            722.11,
-            624.47
+            605.06,
+            665.08,
+            641.25,
+            615.68,
+            597.81
           ],
-          "peak_rss_mb": 4.14,
-          "compile_ms": 634.4,
-          "binary_kb": 248.0
+          "peak_rss_mb": 4.18,
+          "compile_ms": 616.3,
+          "binary_kb": 248
         },
         "node": {
-          "median_ms": 480.93,
-          "mean_ms": 464.78,
-          "min_ms": 437.11,
-          "max_ms": 483.18,
-          "stddev_ms": 24.03,
+          "median_ms": 490.97,
+          "mean_ms": 499.1,
+          "min_ms": 482.03,
+          "max_ms": 522.45,
+          "stddev_ms": 18.08,
           "runs_ms": [
-            480.93,
-            483.18,
-            437.11,
-            439.87,
-            482.8
+            490.97,
+            522.45,
+            485.84,
+            482.03,
+            514.22
           ],
-          "peak_rss_mb": 130.3,
-          "compile_ms": 0.0,
+          "peak_rss_mb": 130.35,
+          "compile_ms": 0,
           "binary_kb": 1.2
         },
         "java": {
-          "median_ms": 680.32,
-          "mean_ms": 688.44,
-          "min_ms": 666.48,
-          "max_ms": 733.28,
-          "stddev_ms": 27.48,
+          "median_ms": 684.25,
+          "mean_ms": 699.67,
+          "min_ms": 669.12,
+          "max_ms": 761.15,
+          "stddev_ms": 36.19,
           "runs_ms": [
-            733.28,
-            667.76,
-            666.48,
-            694.35,
-            680.32
+            701.1,
+            669.12,
+            682.71,
+            684.25,
+            761.15
           ],
-          "peak_rss_mb": 44.77,
-          "compile_ms": 399.3,
+          "peak_rss_mb": 44.69,
+          "compile_ms": 451.4,
           "binary_kb": 1.7
         }
       }
@@ -2076,105 +2076,105 @@
       "checksum": "823958981",
       "results": {
         "fero": {
-          "median_ms": 227.75,
-          "mean_ms": 228.01,
-          "min_ms": 224.39,
-          "max_ms": 231.32,
-          "stddev_ms": 2.56,
+          "median_ms": 227.52,
+          "mean_ms": 228.21,
+          "min_ms": 222.98,
+          "max_ms": 233.39,
+          "stddev_ms": 4.55,
           "runs_ms": [
-            224.39,
-            227.34,
-            231.32,
-            227.75,
-            229.27
+            224.85,
+            227.52,
+            233.39,
+            222.98,
+            232.31
           ],
           "peak_rss_mb": 4.5,
-          "compile_ms": 134.8,
-          "binary_kb": 260.5
+          "compile_ms": 132.4,
+          "binary_kb": 178.5
         },
         "rust": {
-          "median_ms": 200.33,
-          "mean_ms": 200.39,
-          "min_ms": 197.28,
-          "max_ms": 202.51,
-          "stddev_ms": 2.04,
+          "median_ms": 198.29,
+          "mean_ms": 199.85,
+          "min_ms": 196.11,
+          "max_ms": 204.01,
+          "stddev_ms": 3.73,
           "runs_ms": [
-            200.33,
-            199.94,
-            201.88,
-            202.51,
-            197.28
+            203.69,
+            204.01,
+            197.15,
+            196.11,
+            198.29
           ],
-          "peak_rss_mb": 4.61,
-          "compile_ms": 252.2,
+          "peak_rss_mb": 4.6,
+          "compile_ms": 250,
           "binary_kb": 149.5
         },
         "go": {
-          "median_ms": 209.38,
-          "mean_ms": 207.99,
-          "min_ms": 200.81,
-          "max_ms": 213.12,
-          "stddev_ms": 4.68,
+          "median_ms": 210.4,
+          "mean_ms": 209.08,
+          "min_ms": 205.01,
+          "max_ms": 212.02,
+          "stddev_ms": 3.05,
           "runs_ms": [
-            206.39,
-            209.38,
-            200.81,
-            213.12,
-            210.26
+            206.74,
+            211.25,
+            205.01,
+            212.02,
+            210.4
           ],
-          "peak_rss_mb": 6.12,
-          "compile_ms": 817.7,
-          "binary_kb": 2246.0
+          "peak_rss_mb": 6.11,
+          "compile_ms": 1655,
+          "binary_kb": 1498
         },
         "cpp": {
-          "median_ms": 336.62,
-          "mean_ms": 336.51,
-          "min_ms": 332.24,
-          "max_ms": 342.03,
-          "stddev_ms": 3.78,
+          "median_ms": 357.27,
+          "mean_ms": 362.88,
+          "min_ms": 348.27,
+          "max_ms": 392.64,
+          "stddev_ms": 17.16,
           "runs_ms": [
-            337.76,
-            333.91,
-            342.03,
-            332.24,
-            336.62
+            348.27,
+            357.15,
+            359.06,
+            357.27,
+            392.64
           ],
           "peak_rss_mb": 4.25,
-          "compile_ms": 1213.5,
-          "binary_kb": 270.0
+          "compile_ms": 1213.3,
+          "binary_kb": 270
         },
         "node": {
-          "median_ms": 278.23,
-          "mean_ms": 279.59,
-          "min_ms": 269.13,
-          "max_ms": 292.87,
-          "stddev_ms": 9.83,
+          "median_ms": 299.05,
+          "mean_ms": 293.8,
+          "min_ms": 274.32,
+          "max_ms": 307.34,
+          "stddev_ms": 13.31,
           "runs_ms": [
-            292.87,
-            269.13,
-            278.23,
-            285.84,
-            271.86
+            274.32,
+            286.46,
+            301.83,
+            299.05,
+            307.34
           ],
-          "peak_rss_mb": 42.39,
-          "compile_ms": 0.0,
+          "peak_rss_mb": 42.36,
+          "compile_ms": 0,
           "binary_kb": 0.8
         },
         "java": {
-          "median_ms": 328.32,
-          "mean_ms": 331.79,
-          "min_ms": 324.76,
-          "max_ms": 349.43,
-          "stddev_ms": 9.98,
+          "median_ms": 340.64,
+          "mean_ms": 335.62,
+          "min_ms": 325.07,
+          "max_ms": 343.3,
+          "stddev_ms": 8.59,
           "runs_ms": [
-            349.43,
-            324.76,
-            328.32,
-            327.78,
-            328.68
+            343.3,
+            340.64,
+            341.52,
+            325.07,
+            327.56
           ],
-          "peak_rss_mb": 52.38,
-          "compile_ms": 423.5,
+          "peak_rss_mb": 52.53,
+          "compile_ms": 466.7,
           "binary_kb": 1.6
         }
       }
@@ -2187,105 +2187,105 @@
       "checksum": "1280000",
       "results": {
         "fero": {
-          "median_ms": 687.41,
-          "mean_ms": 690.21,
-          "min_ms": 686.1,
-          "max_ms": 698.38,
-          "stddev_ms": 5.23,
+          "median_ms": 728.74,
+          "mean_ms": 735.76,
+          "min_ms": 709.42,
+          "max_ms": 762.51,
+          "stddev_ms": 21.42,
           "runs_ms": [
-            686.66,
-            698.38,
-            692.51,
-            687.41,
-            686.1
+            709.42,
+            762.51,
+            728.74,
+            752.38,
+            725.76
           ],
-          "peak_rss_mb": 6.58,
-          "compile_ms": 156.5,
-          "binary_kb": 717.0
+          "peak_rss_mb": 6.66,
+          "compile_ms": 188,
+          "binary_kb": 511
         },
         "rust": {
-          "median_ms": 715.97,
-          "mean_ms": 717.8,
-          "min_ms": 707.27,
-          "max_ms": 729.22,
-          "stddev_ms": 10.68,
+          "median_ms": 784.17,
+          "mean_ms": 788.6,
+          "min_ms": 779.25,
+          "max_ms": 808.41,
+          "stddev_ms": 11.89,
           "runs_ms": [
-            715.97,
-            729.22,
-            707.27,
-            708.0,
-            728.55
+            808.41,
+            784.17,
+            780.72,
+            779.25,
+            790.47
           ],
-          "peak_rss_mb": 5.9,
-          "compile_ms": 6310.0,
-          "binary_kb": 515.0
+          "peak_rss_mb": 5.91,
+          "compile_ms": 7005.6,
+          "binary_kb": 515.5
         },
         "go": {
-          "median_ms": 435.96,
-          "mean_ms": 434.66,
-          "min_ms": 427.45,
-          "max_ms": 438.91,
-          "stddev_ms": 4.7,
+          "median_ms": 441.53,
+          "mean_ms": 436.98,
+          "min_ms": 427.04,
+          "max_ms": 444.8,
+          "stddev_ms": 7.94,
           "runs_ms": [
-            438.26,
-            432.72,
-            427.45,
-            435.96,
-            438.91
+            429.92,
+            427.04,
+            444.8,
+            441.6,
+            441.53
           ],
-          "peak_rss_mb": 7.04,
-          "compile_ms": 867.3,
-          "binary_kb": 3095.5
+          "peak_rss_mb": 7.01,
+          "compile_ms": 2099.6,
+          "binary_kb": 2087.5
         },
         "cpp": {
-          "median_ms": 495.05,
-          "mean_ms": 495.5,
-          "min_ms": 492.15,
-          "max_ms": 499.58,
-          "stddev_ms": 2.82,
+          "median_ms": 490.08,
+          "mean_ms": 491.28,
+          "min_ms": 488.41,
+          "max_ms": 497.44,
+          "stddev_ms": 3.71,
           "runs_ms": [
-            492.15,
-            495.05,
-            499.58,
-            494.01,
-            496.72
+            490.08,
+            488.63,
+            497.44,
+            491.84,
+            488.41
           ],
-          "peak_rss_mb": 5.2,
-          "compile_ms": 888.3,
+          "peak_rss_mb": 5.18,
+          "compile_ms": 896.1,
           "binary_kb": 246.5
         },
         "node": {
-          "median_ms": 591.63,
-          "mean_ms": 594.44,
-          "min_ms": 584.91,
-          "max_ms": 610.75,
-          "stddev_ms": 10.68,
+          "median_ms": 586.94,
+          "mean_ms": 582.22,
+          "min_ms": 558.27,
+          "max_ms": 598,
+          "stddev_ms": 15.52,
           "runs_ms": [
-            591.63,
-            584.91,
-            610.75,
-            598.91,
-            585.99
+            586.94,
+            598,
+            591.42,
+            576.45,
+            558.27
           ],
-          "peak_rss_mb": 47.64,
-          "compile_ms": 0.0,
+          "peak_rss_mb": 47.45,
+          "compile_ms": 0,
           "binary_kb": 0.9
         },
         "java": {
-          "median_ms": 1336.04,
-          "mean_ms": 1336.89,
-          "min_ms": 1320.4,
-          "max_ms": 1348.72,
-          "stddev_ms": 10.8,
+          "median_ms": 1245.02,
+          "mean_ms": 1242.94,
+          "min_ms": 1225.92,
+          "max_ms": 1253.36,
+          "stddev_ms": 10.6,
           "runs_ms": [
-            1344.07,
-            1335.24,
-            1320.4,
-            1348.72,
-            1336.04
+            1240.95,
+            1225.92,
+            1249.47,
+            1253.36,
+            1245.02
           ],
-          "peak_rss_mb": 61.61,
-          "compile_ms": 493.6,
+          "peak_rss_mb": 59.49,
+          "compile_ms": 420.5,
           "binary_kb": 2.5
         }
       }
@@ -2294,109 +2294,109 @@
       "id": "http_bench",
       "name": "HTTP/1.1 Keep-Alive",
       "category": "io",
-      "description": "8 concurrent workers \u00d7 500 HTTP/1.1 GET /ping requests (4,000 total; async runtime: Fero/Tokio/Go/Node/Java VT)",
+      "description": "8 concurrent workers × 500 HTTP/1.1 GET /ping requests (4,000 total; async runtime: Fero/Tokio/Go/Node/Java VT)",
       "checksum": "4000",
       "results": {
         "fero": {
-          "median_ms": 69.16,
-          "mean_ms": 69.4,
-          "min_ms": 66.58,
-          "max_ms": 71.94,
-          "stddev_ms": 1.99,
+          "median_ms": 67.67,
+          "mean_ms": 67.64,
+          "min_ms": 65.83,
+          "max_ms": 69.83,
+          "stddev_ms": 1.48,
           "runs_ms": [
-            69.16,
-            71.94,
-            68.89,
-            66.58,
-            70.42
+            67.97,
+            66.87,
+            69.83,
+            67.67,
+            65.83
           ],
-          "peak_rss_mb": 6.87,
-          "compile_ms": 185.5,
-          "binary_kb": 761.6
+          "peak_rss_mb": 6.92,
+          "compile_ms": 184.3,
+          "binary_kb": 542
         },
         "rust": {
-          "median_ms": 66.87,
-          "mean_ms": 66.78,
-          "min_ms": 64.88,
-          "max_ms": 68.11,
-          "stddev_ms": 1.19,
+          "median_ms": 65.18,
+          "mean_ms": 64.61,
+          "min_ms": 61.5,
+          "max_ms": 66.51,
+          "stddev_ms": 1.88,
           "runs_ms": [
-            67.31,
-            68.11,
-            66.87,
-            64.88,
-            66.74
+            65.18,
+            66.51,
+            61.5,
+            64.53,
+            65.34
           ],
-          "peak_rss_mb": 6.0,
-          "compile_ms": 6886.6,
+          "peak_rss_mb": 6,
+          "compile_ms": 5753.6,
           "binary_kb": 549.5
         },
         "go": {
-          "median_ms": 51.21,
-          "mean_ms": 52.5,
-          "min_ms": 50.28,
-          "max_ms": 55.39,
-          "stddev_ms": 2.52,
+          "median_ms": 49.48,
+          "mean_ms": 49.51,
+          "min_ms": 47.51,
+          "max_ms": 52.87,
+          "stddev_ms": 2.08,
           "runs_ms": [
-            50.28,
-            55.39,
-            55.06,
-            50.55,
-            51.21
+            52.87,
+            49.48,
+            48.07,
+            47.51,
+            49.62
           ],
-          "peak_rss_mb": 8.33,
-          "compile_ms": 972.4,
-          "binary_kb": 3099.0
+          "peak_rss_mb": 8.41,
+          "compile_ms": 1289.9,
+          "binary_kb": 2090.5
         },
         "cpp": {
-          "median_ms": 41.26,
-          "mean_ms": 41.03,
-          "min_ms": 39.79,
-          "max_ms": 42.25,
-          "stddev_ms": 1.04,
+          "median_ms": 37.1,
+          "mean_ms": 36.8,
+          "min_ms": 35.31,
+          "max_ms": 37.67,
+          "stddev_ms": 0.94,
           "runs_ms": [
-            41.26,
-            40.12,
-            41.71,
-            42.25,
-            39.79
+            36.52,
+            37.67,
+            37.42,
+            37.1,
+            35.31
           ],
-          "peak_rss_mb": 5.45,
-          "compile_ms": 911.6,
-          "binary_kb": 251.0
+          "peak_rss_mb": 5.44,
+          "compile_ms": 841.8,
+          "binary_kb": 251
         },
         "node": {
-          "median_ms": 212.1,
-          "mean_ms": 209.77,
-          "min_ms": 202.2,
-          "max_ms": 214.0,
-          "stddev_ms": 4.75,
+          "median_ms": 189.48,
+          "mean_ms": 189.9,
+          "min_ms": 188.43,
+          "max_ms": 191.75,
+          "stddev_ms": 1.55,
           "runs_ms": [
-            212.38,
-            202.2,
-            212.1,
-            208.15,
-            214.0
+            191.31,
+            188.51,
+            188.43,
+            189.48,
+            191.75
           ],
-          "peak_rss_mb": 47.16,
-          "compile_ms": 0.0,
+          "peak_rss_mb": 47.32,
+          "compile_ms": 0,
           "binary_kb": 1.4
         },
         "java": {
-          "median_ms": 695.29,
-          "mean_ms": 687.68,
-          "min_ms": 656.28,
-          "max_ms": 707.06,
-          "stddev_ms": 19.77,
+          "median_ms": 639.08,
+          "mean_ms": 635.14,
+          "min_ms": 620.33,
+          "max_ms": 642.13,
+          "stddev_ms": 8.99,
           "runs_ms": [
-            656.28,
-            707.06,
-            681.68,
-            695.29,
-            698.08
+            641.06,
+            639.08,
+            642.13,
+            633.12,
+            620.33
           ],
-          "peak_rss_mb": 64.15,
-          "compile_ms": 527.5,
+          "peak_rss_mb": 65.32,
+          "compile_ms": 435.1,
           "binary_kb": 3.6
         }
       }
