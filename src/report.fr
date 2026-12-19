@@ -456,7 +456,7 @@ mod tests {
             LanguageMeta {
                 label: "Fero".to_string(),
                 version: "Fero 0.7.0".to_string(),
-                flags: "fero build".to_string(),
+                flags: "fero build -s".to_string(),
                 libraries: vec![LibraryEntry {
                     lib: "compress 0.1.2".to_string(),
                     benchmarks: vec!["compress_zlib".to_string()],

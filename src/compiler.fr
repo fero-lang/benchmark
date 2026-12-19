@@ -194,6 +194,7 @@ pub fn compile_lang(
             let args = if has_manifest {
                 vec![
                     "build".to_string(),
+                    "-s".to_string(),
                     "-o".to_string(),
                     out_bin.to_string_lossy().into_owned(),
                 ]
@@ -201,6 +202,7 @@ pub fn compile_lang(
                 let src = src_dir.join("main.fr");
                 vec![
                     "build".to_string(),
+                    "-s".to_string(),
                     "-o".to_string(),
                     out_bin.to_string_lossy().into_owned(),
                     src.to_string_lossy().into_owned(),
@@ -240,6 +242,8 @@ pub fn compile_lang(
                     "build".to_string(),
                     "--release".to_string(),
                     "--offline".to_string(),
+                    "--config".to_string(),
+                    "profile.release.strip=\"symbols\"".to_string(),
                     "--manifest-path".to_string(),
                     cargo_toml.to_string_lossy().into_owned(),
                     "--target-dir".to_string(),
@@ -271,6 +275,8 @@ pub fn compile_lang(
                 let args = vec![
                     "-C".to_string(),
                     "opt-level=3".to_string(),
+                    "-C".to_string(),
+                    "strip=symbols".to_string(),
                     "-o".to_string(),
                     out_bin.to_string_lossy().into_owned(),
                     src.to_string_lossy().into_owned(),
@@ -311,6 +317,8 @@ pub fn compile_lang(
             let e = env.with_var("GOCACHE", bench_gocache.to_string_lossy().into_owned());
             let args = vec![
                 "build".to_string(),
+                "-ldflags".to_string(),
+                "-s -w".to_string(),
                 "-o".to_string(),
                 out_bin.to_string_lossy().into_owned(),
                 src.to_string_lossy().into_owned(),
@@ -397,6 +405,9 @@ pub fn compile_lang(
                         "-pthread".to_string(),
                         src.to_string_lossy().into_owned(),
                     ];
+                    if !crate::config::IS_MACOS {
+                        a.push("-s".to_string());
+                    }
                     for o in objs {
                         a.push(o);
                     }
@@ -404,19 +415,28 @@ pub fn compile_lang(
                     a.push(out_bin.to_string_lossy().into_owned());
                     a
                 } else {
-                    vec![
+                    let mut a = vec![
                         "-O3".to_string(),
                         "-std=c++20".to_string(),
                         "-pthread".to_string(),
-                        "-o".to_string(),
-                        out_bin.to_string_lossy().into_owned(),
-                        src.to_string_lossy().into_owned(),
-                    ]
+                    ];
+                    if !crate::config::IS_MACOS {
+                        a.push("-s".to_string());
+                    }
+                    a.push("-o".to_string());
+                    a.push(out_bin.to_string_lossy().into_owned());
+                    a.push(src.to_string_lossy().into_owned());
+                    a
                 };
                 if bench_id == "sha256_hash" {
                     args.push("-lcrypto".to_string());
                 }
-                run_output(cc_str.as_str(), args.as_slice(), None, env)?
+                let rc = run_output(cc_str.as_str(), args.as_slice(), None, env)?;
+                if rc.status.success() && crate::config::IS_MACOS {
+                    let strip_args = vec![out_bin.to_string_lossy().into_owned()];
+                    let _ = run_output("strip", strip_args.as_slice(), None, env);
+                }
+                rc
             };
             let compile_ms = t0.elapsed().as_millis_f64();
             if !out.status.success() {

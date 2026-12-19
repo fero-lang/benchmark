@@ -1,0 +1,41 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'src/**'
+      - 'fero.toml'
+      - 'fero.lock'
+      - '.github/workflows/ci.yml'
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  check-and-test:
+    strategy:
+      fail-fast: true
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Fero (Unix)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/fero-lang/fero/main/install.sh | sh
+          echo "$HOME/.fero/bin" >> "$GITHUB_PATH"
+      - name: Install Fero (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          irm https://raw.githubusercontent.com/fero-lang/fero/main/install.ps1 | iex
+          echo "$env:USERPROFILE\.fero\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+      - name: Test and build benchmark runner
+        run: |
+          fero test --check -D warnings
+          fero build --check -D warnings

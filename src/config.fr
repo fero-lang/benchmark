@@ -149,9 +149,9 @@ pub fn lang_label(lang: &str) -> &'static str {
 
 pub fn lang_flags(lang: &str, cpp_cc: Option<&Path>, is_msvc_cc: bool) -> String {
     match lang {
-        "fero" => "fero build".to_string(),
-        "rust" => "rustc -C opt-level=3".to_string(),
-        "go" => "go build".to_string(),
+        "fero" => "fero build -s".to_string(),
+        "rust" => "rustc -C opt-level=3 -C strip=symbols".to_string(),
+        "go" => "go build -ldflags=\"-s -w\"".to_string(),
         "cpp" => {
             if is_msvc_cc {
                 "cl /O2 /std:c++20".to_string()
@@ -160,7 +160,11 @@ pub fn lang_flags(lang: &str, cpp_cc: Option<&Path>, is_msvc_cc: bool) -> String
                     .and_then(|p| p.file_name())
                     .and_then(|s| s.to_str())
                     .unwrap_or("c++");
-                format!("{} -O3 -std=c++20", name)
+                if IS_MACOS {
+                    format!("{} -O3 -std=c++20 + strip", name)
+                } else {
+                    format!("{} -O3 -std=c++20 -s", name)
+                }
             }
         }
         "node" => "node (V8 JIT)".to_string(),
@@ -174,6 +178,12 @@ pub const IS_WIN: bool = true;
 
 #[cfg(not(target_os = "windows"))]
 pub const IS_WIN: bool = false;
+
+#[cfg(target_os = "macos")]
+pub const IS_MACOS: bool = true;
+
+#[cfg(not(target_os = "macos"))]
+pub const IS_MACOS: bool = false;
 
 pub fn exe_suffix() -> &'static str {
     if IS_WIN { ".exe" } else { "" }
