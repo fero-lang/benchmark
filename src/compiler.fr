@@ -1,0 +1,662 @@
+use std::{
+    collections::{BTreeMap, HashMap},
+    fs,
+    path::{Path, PathBuf},
+    time::Instant,
+};
+
+use crate::{
+    config::{BenchDef, LANG_ORDER, exe_suffix},
+    report::LibraryEntry,
+    sys::{EnvMap, copy_dir_all, is_msvc, run_output},
+};
+
+pub struct CompileArtifact {
+    pub run_cmd: Vec<String>,
+    pub compile_ms: f64,
+    pub binary_kb: f64,
+}
+
+/// Builds a clean `FERO_CACHE` containing ONLY precompiled `std`
+/// (matching Rust/C++/Java prebuilt stdlib).
+pub fn prepare_fero_std_cache(
+    fero_bin: &str,
+    work_dir: &Path,
+    env: &EnvMap,
+) -> Result<PathBuf, String> {
+    fs::create_dir_all(work_dir)
+        .map_err(|e| format!("Failed to create {}: {}", work_dir.display(), e))?;
+    let base = work_dir.join("fero-std-cache");
+    if base.exists() {
+        let _ = fs::remove_dir_all(&base);
+    }
+    fs::create_dir_all(&base).map_err(|e| format!("Failed to create {}: {}", base.display(), e))?;
+
+    let probe_dir = tempfile::TempDir::new_in(work_dir)
+        .map_err(|e| format!("Failed to create fero probe temp dir: {}", e))?;
+    let probe_src = probe_dir.path().join("main.fr");
+    let probe_out = probe_dir.path().join(format!("probe{}", exe_suffix()));
+    fs::write(&probe_src, "fn main() {}\n")
+        .map_err(|e| format!("Failed to write {}: {}", probe_src.display(), e))?;
+
+    let e = env.with_var("FERO_CACHE", base.to_string_lossy().into_owned());
+    let args = vec![
+        "build".to_string(),
+        "-o".to_string(),
+        probe_out.to_string_lossy().into_owned(),
+        probe_src.to_string_lossy().into_owned(),
+    ];
+    let out = run_output(fero_bin, args.as_slice(), Some(probe_dir.path()), &e)?;
+    if !out.status.success() {
+        return Err(format!(
+            "fero std warmup failed:\n{}\n{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        ));
+    }
+
+    // Keep only precompiled std library artifacts (.lib/.a/.feroh); remove
+    // program cache entries.
+    let entries =
+        fs::read_dir(&base).map_err(|e| format!("Failed to read {}: {}", base.display(), e))?;
+    for entry_res in entries {
+        let entry = match entry_res {
+            Ok(x) => x,
+            Err(_) => continue,
+        };
+        let p = entry.path();
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if p.is_file() {
+            if !(name.ends_with(".lib") || name.ends_with(".a") || name.ends_with(".feroh")) {
+                let _ = fs::remove_file(&p);
+            }
+        } else if p.is_dir() {
+            let _ = fs::remove_dir_all(&p);
+        }
+    }
+
+    Ok(base)
+}
+
+/// Builds a clean `GOCACHE` containing ONLY precompiled Go stdlib packages
+/// used by the benchmark suite.
+pub fn prepare_go_std_cache(work_dir: &Path, env: &EnvMap) -> Result<PathBuf, String> {
+    fs::create_dir_all(work_dir)
+        .map_err(|e| format!("Failed to create {}: {}", work_dir.display(), e))?;
+    let base = work_dir.join("go-std-cache");
+    if base.exists() {
+        let _ = fs::remove_dir_all(&base);
+    }
+    fs::create_dir_all(&base).map_err(|e| format!("Failed to create {}: {}", base.display(), e))?;
+
+    let probe_dir = tempfile::TempDir::new_in(work_dir)
+        .map_err(|e| format!("Failed to create go probe temp dir: {}", e))?;
+    let probe_src = probe_dir.path().join("main.go");
+    let probe_out = probe_dir.path().join(format!("probe{}", exe_suffix()));
+    let go_src = "package main\nimport (\n\t_ \"bufio\"\n\t_ \"bytes\"\n\t_ \"container/heap\"\n\t_ \"crypto/sha256\"\n\t_ \"encoding/binary\"\n\t_ \"encoding/hex\"\n\t_ \"fmt\"\n\t_ \"io\"\n\t_ \"math\"\n\t_ \"net\"\n\t_ \"net/http\"\n\t_ \"os\"\n\t_ \"regexp\"\n\t_ \"runtime\"\n\t_ \"sort\"\n\t_ \"strconv\"\n\t_ \"strings\"\n\t_ \"sync\"\n\t_ \"sync/atomic\"\n\t_ \"time\"\n)\nfunc main() {}\n";
+    fs::write(&probe_src, go_src)
+        .map_err(|e| format!("Failed to write {}: {}", probe_src.display(), e))?;
+
+    let e = env.with_var("GOCACHE", base.to_string_lossy().into_owned());
+    let args = vec![
+        "build".to_string(),
+        "-o".to_string(),
+        probe_out.to_string_lossy().into_owned(),
+        probe_src.to_string_lossy().into_owned(),
+    ];
+    let out = run_output("go", args.as_slice(), Some(probe_dir.path()), &e)?;
+    if !out.status.success() {
+        return Err(format!(
+            "go std warmup failed:\n{}\n{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        ));
+    }
+
+    Ok(base)
+}
+
+fn file_size_kb(path: &Path) -> Result<f64, String> {
+    let meta =
+        fs::metadata(path).map_err(|e| format!("Failed to stat {}: {}", path.display(), e))?;
+    Ok(meta.len() as f64 / 1024.0)
+}
+
+pub fn compile_lang(
+    bench_dir: &Path,
+    build_dir: &Path,
+    bench_id: &str,
+    lang: &str,
+    fero_bin: &str,
+    cpp_cc: Option<&Path>,
+    env: &EnvMap,
+    fero_std_cache: Option<&Path>,
+    go_std_cache: Option<&Path>,
+) -> Result<CompileArtifact, String> {
+    let src_dir = bench_dir.join(bench_id);
+    let out_dir = build_dir.join(bench_id).join(lang);
+    if out_dir.exists() {
+        let _ = fs::remove_dir_all(&out_dir);
+    }
+    fs::create_dir_all(&out_dir)
+        .map_err(|e| format!("Failed to create {}: {}", out_dir.display(), e))?;
+
+    let exe = exe_suffix();
+
+    match lang {
+        "fero" => {
+            let fero_toml = src_dir.join("fero.toml");
+            let out_bin = out_dir.join(format!("bench{}", exe));
+            let has_manifest = fero_toml.is_file();
+
+            // If this benchmark uses external registry crates, prefetch sources
+            // into FERO_PKG outside compile timing using a
+            // throwaway TempDir (mirrors `cargo fetch` for Rust).
+            if has_manifest {
+                let prefetch_dir = tempfile::TempDir::new_in(&out_dir)
+                    .map_err(|e| format!("Failed to create prefetch temp dir: {}", e))?;
+                let prefetch_cache = prefetch_dir.path().join("cache");
+                let prefetch_bin = prefetch_dir.path().join(format!("prefetch{}", exe));
+                if let Some(std_cache) = fero_std_cache {
+                    if std_cache.is_dir() {
+                        copy_dir_all(std_cache, &prefetch_cache)?;
+                    } else {
+                        fs::create_dir_all(&prefetch_cache).map_err(|e| e.to_string())?;
+                    }
+                } else {
+                    fs::create_dir_all(&prefetch_cache).map_err(|e| e.to_string())?;
+                }
+                let ep = env.with_var("FERO_CACHE", prefetch_cache.to_string_lossy().into_owned());
+                let pf_args = vec![
+                    "build".to_string(),
+                    "-o".to_string(),
+                    prefetch_bin.to_string_lossy().into_owned(),
+                ];
+                let _ = run_output(fero_bin, pf_args.as_slice(), Some(src_dir.as_path()), &ep);
+                // `prefetch_dir` is cleaned up automatically on drop.
+            }
+
+            // Fresh per-benchmark FERO_CACHE with only precompiled std (zero
+            // user/third-party crate cache).
+            let bench_cache = out_dir.join("fero-cache");
+            if let Some(std_cache) = fero_std_cache {
+                if std_cache.is_dir() {
+                    copy_dir_all(std_cache, &bench_cache)?;
+                } else {
+                    fs::create_dir_all(&bench_cache).map_err(|e| e.to_string())?;
+                }
+            } else {
+                fs::create_dir_all(&bench_cache).map_err(|e| e.to_string())?;
+            }
+            let e = env.with_var("FERO_CACHE", bench_cache.to_string_lossy().into_owned());
+
+            let t0 = Instant::now();
+            let args = if has_manifest {
+                vec![
+                    "build".to_string(),
+                    "-o".to_string(),
+                    out_bin.to_string_lossy().into_owned(),
+                ]
+            } else {
+                let src = src_dir.join("main.fr");
+                vec![
+                    "build".to_string(),
+                    "-o".to_string(),
+                    out_bin.to_string_lossy().into_owned(),
+                    src.to_string_lossy().into_owned(),
+                ]
+            };
+            let out = run_output(fero_bin, args.as_slice(), Some(src_dir.as_path()), &e)?;
+            let compile_ms = t0.elapsed().as_millis_f64();
+            if !out.status.success() {
+                return Err(format!(
+                    "fero build failed ({}):\n{}\n{}",
+                    bench_id,
+                    String::from_utf8_lossy(&out.stdout),
+                    String::from_utf8_lossy(&out.stderr)
+                ));
+            }
+            let size_kb = file_size_kb(&out_bin)?;
+            Ok(CompileArtifact {
+                run_cmd: vec![out_bin.to_string_lossy().into_owned()],
+                compile_ms,
+                binary_kb: size_kb,
+            })
+        }
+
+        "rust" => {
+            let cargo_toml = src_dir.join("Cargo.toml");
+            let out_bin = out_dir.join(format!("bench{}", exe));
+            let compile_ms = if cargo_toml.is_file() {
+                let fetch_args = vec![
+                    "fetch".to_string(),
+                    "--manifest-path".to_string(),
+                    cargo_toml.to_string_lossy().into_owned(),
+                ];
+                let _ = run_output("cargo", fetch_args.as_slice(), None, env);
+
+                let target_dir = out_dir.join("cargo-target");
+                let build_args = vec![
+                    "build".to_string(),
+                    "--release".to_string(),
+                    "--offline".to_string(),
+                    "--manifest-path".to_string(),
+                    cargo_toml.to_string_lossy().into_owned(),
+                    "--target-dir".to_string(),
+                    target_dir.to_string_lossy().into_owned(),
+                ];
+                let t0 = Instant::now();
+                let out = run_output("cargo", build_args.as_slice(), None, env)?;
+                let elapsed = t0.elapsed().as_millis_f64();
+                if !out.status.success() {
+                    return Err(format!(
+                        "cargo build failed ({}):\n{}\n{}",
+                        bench_id,
+                        String::from_utf8_lossy(&out.stdout),
+                        String::from_utf8_lossy(&out.stderr)
+                    ));
+                }
+                let built = target_dir.join("release").join(format!("bench{}", exe));
+                fs::copy(&built, &out_bin).map_err(|e| {
+                    format!(
+                        "Failed to copy {} -> {}: {}",
+                        built.display(),
+                        out_bin.display(),
+                        e
+                    )
+                })?;
+                elapsed
+            } else {
+                let src = src_dir.join("main.rs");
+                let args = vec![
+                    "-C".to_string(),
+                    "opt-level=3".to_string(),
+                    "-o".to_string(),
+                    out_bin.to_string_lossy().into_owned(),
+                    src.to_string_lossy().into_owned(),
+                ];
+                let t0 = Instant::now();
+                let out = run_output("rustc", args.as_slice(), None, env)?;
+                let elapsed = t0.elapsed().as_millis_f64();
+                if !out.status.success() {
+                    return Err(format!(
+                        "rustc failed ({}):\n{}",
+                        bench_id,
+                        String::from_utf8_lossy(&out.stderr)
+                    ));
+                }
+                elapsed
+            };
+            let size_kb = file_size_kb(&out_bin)?;
+            Ok(CompileArtifact {
+                run_cmd: vec![out_bin.to_string_lossy().into_owned()],
+                compile_ms,
+                binary_kb: size_kb,
+            })
+        }
+
+        "go" => {
+            let src = src_dir.join("main.go");
+            let out_bin = out_dir.join(format!("bench{}", exe));
+            let bench_gocache = out_dir.join("go-cache");
+            if let Some(std_cache) = go_std_cache {
+                if std_cache.is_dir() {
+                    copy_dir_all(std_cache, &bench_gocache)?;
+                } else {
+                    fs::create_dir_all(&bench_gocache).map_err(|e| e.to_string())?;
+                }
+            } else {
+                fs::create_dir_all(&bench_gocache).map_err(|e| e.to_string())?;
+            }
+            let e = env.with_var("GOCACHE", bench_gocache.to_string_lossy().into_owned());
+            let args = vec![
+                "build".to_string(),
+                "-o".to_string(),
+                out_bin.to_string_lossy().into_owned(),
+                src.to_string_lossy().into_owned(),
+            ];
+            let t0 = Instant::now();
+            let out = run_output("go", args.as_slice(), Some(src_dir.as_path()), &e)?;
+            let compile_ms = t0.elapsed().as_millis_f64();
+            if !out.status.success() {
+                return Err(format!(
+                    "go build failed ({}):\n{}",
+                    bench_id,
+                    String::from_utf8_lossy(&out.stderr)
+                ));
+            }
+            let size_kb = file_size_kb(&out_bin)?;
+            Ok(CompileArtifact {
+                run_cmd: vec![out_bin.to_string_lossy().into_owned()],
+                compile_ms,
+                binary_kb: size_kb,
+            })
+        }
+
+        "cpp" => {
+            let cc = match cpp_cc {
+                Some(p) => p,
+                None => return Err("No C++ compiler found in PATH".to_string()),
+            };
+            let cc_str = cc.to_string_lossy().into_owned();
+            let src = src_dir.join("main.cpp");
+            let out_bin = out_dir.join(format!("bench{}", exe));
+            let mut extra_c: Vec<PathBuf> = Vec::new();
+            let miniz_c = src_dir.join("third_party").join("miniz.c");
+            if miniz_c.is_file() {
+                extra_c.push(miniz_c);
+            }
+
+            let t0 = Instant::now();
+            let out = if is_msvc(Some(cc)) {
+                let mut args = vec![
+                    "/nologo".to_string(),
+                    "/O2".to_string(),
+                    "/EHsc".to_string(),
+                    "/std:c++20".to_string(),
+                    format!("/Fe:{}", out_bin.display()),
+                    format!("/Fo:{}\\", out_dir.display()),
+                    src.to_string_lossy().into_owned(),
+                ];
+                for cf in extra_c.iter() {
+                    args.push(cf.to_string_lossy().into_owned());
+                }
+                run_output(cc_str.as_str(), args.as_slice(), None, env)?
+            } else {
+                let mut args: Vec<String> = if !extra_c.is_empty() {
+                    let cc_base = cc.file_name().and_then(|s| s.to_str()).unwrap_or("g++");
+                    let c_cc = if cc_base.contains("clang") {
+                        "clang"
+                    } else {
+                        "gcc"
+                    };
+                    let mut objs: Vec<String> = Vec::new();
+                    for (idx_c, cf) in extra_c.iter().enumerate() {
+                        let obj = out_dir.join(format!("extra_{}.o", idx_c));
+                        let c_args = vec![
+                            "-O3".to_string(),
+                            "-c".to_string(),
+                            cf.to_string_lossy().into_owned(),
+                            "-o".to_string(),
+                            obj.to_string_lossy().into_owned(),
+                        ];
+                        let rc_c = run_output(c_cc, c_args.as_slice(), None, env)?;
+                        if !rc_c.status.success() {
+                            return Err(format!(
+                                "C compile failed ({}):\n{}\n{}",
+                                bench_id,
+                                String::from_utf8_lossy(&rc_c.stdout),
+                                String::from_utf8_lossy(&rc_c.stderr)
+                            ));
+                        }
+                        objs.push(obj.to_string_lossy().into_owned());
+                    }
+                    let mut a = vec![
+                        "-O3".to_string(),
+                        "-std=c++20".to_string(),
+                        "-pthread".to_string(),
+                        src.to_string_lossy().into_owned(),
+                    ];
+                    for o in objs {
+                        a.push(o);
+                    }
+                    a.push("-o".to_string());
+                    a.push(out_bin.to_string_lossy().into_owned());
+                    a
+                } else {
+                    vec![
+                        "-O3".to_string(),
+                        "-std=c++20".to_string(),
+                        "-pthread".to_string(),
+                        "-o".to_string(),
+                        out_bin.to_string_lossy().into_owned(),
+                        src.to_string_lossy().into_owned(),
+                    ]
+                };
+                if bench_id == "sha256_hash" {
+                    args.push("-lcrypto".to_string());
+                }
+                run_output(cc_str.as_str(), args.as_slice(), None, env)?
+            };
+            let compile_ms = t0.elapsed().as_millis_f64();
+            if !out.status.success() {
+                return Err(format!(
+                    "C++ compile failed ({}):\n{}\n{}",
+                    bench_id,
+                    String::from_utf8_lossy(&out.stdout),
+                    String::from_utf8_lossy(&out.stderr)
+                ));
+            }
+            let size_kb = file_size_kb(&out_bin)?;
+            Ok(CompileArtifact {
+                run_cmd: vec![out_bin.to_string_lossy().into_owned()],
+                compile_ms,
+                binary_kb: size_kb,
+            })
+        }
+
+        "node" => {
+            let src = src_dir.join("main.mjs");
+            let size_kb = file_size_kb(&src)?;
+            Ok(CompileArtifact {
+                run_cmd: vec!["node".to_string(), src.to_string_lossy().into_owned()],
+                compile_ms: 0.0,
+                binary_kb: size_kb,
+            })
+        }
+
+        "java" => {
+            let src = src_dir.join("Main.java");
+            let args = vec![
+                "-d".to_string(),
+                out_dir.to_string_lossy().into_owned(),
+                src.to_string_lossy().into_owned(),
+            ];
+            let t0 = Instant::now();
+            let out = run_output("javac", args.as_slice(), None, env)?;
+            let compile_ms = t0.elapsed().as_millis_f64();
+            if !out.status.success() {
+                return Err(format!(
+                    "javac failed ({}):\n{}",
+                    bench_id,
+                    String::from_utf8_lossy(&out.stderr)
+                ));
+            }
+            let mut total_bytes: u64 = 0;
+            if let Ok(entries) = fs::read_dir(&out_dir) {
+                for entry_res in entries {
+                    if let Ok(entry) = entry_res {
+                        let name = entry.file_name().to_string_lossy().into_owned();
+                        if name.ends_with(".class") {
+                            if let Ok(meta) = entry.metadata() {
+                                total_bytes += meta.len();
+                            }
+                        }
+                    }
+                }
+            }
+            Ok(CompileArtifact {
+                run_cmd: vec![
+                    "java".to_string(),
+                    "-cp".to_string(),
+                    out_dir.to_string_lossy().into_owned(),
+                    "Main".to_string(),
+                ],
+                compile_ms,
+                binary_kb: total_bytes as f64 / 1024.0,
+            })
+        }
+
+        _ => Err(format!("Unsupported language: {}", lang)),
+    }
+}
+
+// --- Library detection via `toml` crate --------------------------------------
+
+fn parse_lock_versions(lock_path: &Path) -> HashMap<String, String> {
+    let mut vers: HashMap<String, String> = HashMap::new();
+    let text = match fs::read_to_string(lock_path) {
+        Ok(t) => t,
+        Err(_) => return vers,
+    };
+    let table = match toml::parse(text.as_str()) {
+        Ok(t) => t,
+        Err(_) => return vers,
+    };
+    for array_key in ["package", "registry"] {
+        if let Some(arr) = table.get(array_key).and_then(|v| v.as_array()) {
+            for item in arr.iter() {
+                if let Some(pkg) = item.as_table() {
+                    if let (Some(name), Some(ver)) = (pkg.str("name"), pkg.str("version")) {
+                        vers.insert(name.to_string(), ver.to_string());
+                    }
+                }
+            }
+        }
+    }
+    vers
+}
+
+fn parse_direct_deps(toml_path: &Path) -> Vec<(String, String)> {
+    let mut deps: Vec<(String, String)> = Vec::new();
+    let text = match fs::read_to_string(toml_path) {
+        Ok(t) => t,
+        Err(_) => return deps,
+    };
+    let table = match toml::parse(text.as_str()) {
+        Ok(t) => t,
+        Err(_) => return deps,
+    };
+    let dep_table = match table.table("dependencies") {
+        Some(t) => t,
+        None => return deps,
+    };
+    for (name, val) in dep_table.entries() {
+        let ver = if let Some(s) = val.as_str() {
+            s.to_string()
+        } else if let Some(t) = val.as_table() {
+            t.str("version").unwrap_or("").to_string()
+        } else {
+            String::new()
+        };
+        deps.push((name.to_string(), ver));
+    }
+    deps
+}
+
+pub fn detect_libraries(
+    bench_dir: &Path,
+    selected_benches: &[&BenchDef],
+    cpp_cc: Option<&Path>,
+) -> HashMap<String, Vec<LibraryEntry>> {
+    let mut grouped: HashMap<String, BTreeMap<String, Vec<String>>> = HashMap::new();
+    for l in LANG_ORDER.iter() {
+        grouped.insert((*l).to_string(), BTreeMap::new());
+    }
+
+    let add_lib = |grouped: &mut HashMap<String, BTreeMap<String, Vec<String>>>,
+    lang: &str,
+    label: String,
+    bench_id: &str| {
+        if let Some(lang_map) = grouped.get_mut(lang) {
+            match lang_map.get_mut(&label) {
+                Some(v) => v.push(bench_id.to_string()),
+                None => {
+                    lang_map.insert(label, vec![bench_id.to_string()]);
+                }
+            }
+        }
+    };
+
+    let msvc = is_msvc(cpp_cc);
+
+    for b in selected_benches.iter() {
+        let bid = b.id;
+        let sdir = bench_dir.join(bid);
+
+        // Fero direct dependencies from fero.toml + resolved version from
+        // fero.lock
+        let ftoml = sdir.join("fero.toml");
+        if ftoml.is_file() {
+            let flock = parse_lock_versions(&sdir.join("fero.lock"));
+            for (name, req) in parse_direct_deps(&ftoml) {
+                let ver = flock.get(&name).cloned().unwrap_or(req);
+                let label = format!("{} {}", name, ver).trim().to_string();
+                add_lib(&mut grouped, "fero", label, bid);
+            }
+        }
+
+        // Rust direct dependencies from Cargo.toml + resolved version from
+        // Cargo.lock
+        let ctoml = sdir.join("Cargo.toml");
+        if ctoml.is_file() {
+            let clock = parse_lock_versions(&sdir.join("Cargo.lock"));
+            for (name, req) in parse_direct_deps(&ctoml) {
+                let ver = clock.get(&name).cloned().unwrap_or(req);
+                let label = format!("{} {}", name, ver).trim().to_string();
+                add_lib(&mut grouped, "rust", label, bid);
+            }
+        }
+
+        // C++ third-party / OS crypto & compression libraries
+        if bid == "sha256_hash" {
+            let label = if msvc {
+                "Windows BCrypt (bcrypt.lib)".to_string()
+            } else {
+                "OpenSSL libcrypto (-lcrypto)".to_string()
+            };
+            add_lib(&mut grouped, "cpp", label, bid);
+        } else if bid == "compress_zlib" {
+            add_lib(&mut grouped, "cpp", "miniz 3.0.2".to_string(), bid);
+        }
+    }
+
+    let mut libs: HashMap<String, Vec<LibraryEntry>> = HashMap::new();
+    for l in LANG_ORDER.iter() {
+        let mut entries: Vec<LibraryEntry> = Vec::new();
+        if let Some(lang_map) = grouped.get(*l) {
+            for (label, bids) in lang_map.iter() {
+                entries.push(LibraryEntry {
+                    lib: label.clone(),
+                    benchmarks: bids.clone(),
+                });
+            }
+        }
+        libs.insert((*l).to_string(), entries);
+    }
+    libs
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::{BENCHMARKS, WorkspacePaths};
+
+    #[test]
+    fn detect_libraries_parses_manifests_and_locks() {
+        let paths = WorkspacePaths::resolve();
+        let all_benches: Vec<&BenchDef> = BENCHMARKS.iter().collect();
+        let msvc_path = Path::new("cl.exe");
+        let libs = detect_libraries(&paths.bench_dir, all_benches.as_slice(), Some(msvc_path));
+
+        let fero_libs = libs.get("fero").unwrap();
+        assert!(fero_libs.iter().any(|e| e.lib.starts_with("compress ")
+            && e.benchmarks == vec!["compress_zlib".to_string()]));
+        assert!(fero_libs.iter().any(|e| e.lib.starts_with("crypto ")
+            && e.benchmarks == vec!["sha256_hash".to_string()]));
+        assert!(fero_libs.iter().any(|e| e.lib.starts_with("regex ")
+            && e.benchmarks == vec!["regex_match".to_string()]));
+
+        let rust_libs = libs.get("rust").unwrap();
+        assert!(rust_libs.iter().any(|e| e.lib.starts_with("flate2 ")
+            && e.benchmarks == vec!["compress_zlib".to_string()]));
+        assert!(rust_libs.iter().any(|e| e.lib.starts_with("tokio ")
+            && e.benchmarks.len() == 2));
+
+        let cpp_libs = libs.get("cpp").unwrap();
+        assert!(cpp_libs.iter().any(|e| e.lib == "miniz 3.0.2"));
+        assert!(cpp_libs
+            .iter()
+            .any(|e| e.lib == "Windows BCrypt (bcrypt.lib)"));
+    }
+}

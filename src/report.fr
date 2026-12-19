@@ -1,0 +1,549 @@
+use std::{
+    fs,
+    path::{Path, PathBuf},
+};
+
+use chrono::{DateTime, Utc};
+use json::Value as JsonValue;
+use serde::{Serialize, Serializer, ser::SerializeMap};
+
+/// Insertion-ordered string-keyed map that serializes as a JSON object
+/// preserving exact key order (matching Python's `dict` serialization).
+#[derive(Clone, Debug)]
+pub struct OrderedMap<V> {
+    entries: Vec<(String, V)>,
+}
+
+impl<V> Default for OrderedMap<V> {
+    fn default() -> OrderedMap<V> {
+        OrderedMap {
+            entries: Vec::new(),
+        }
+    }
+}
+
+impl<V> OrderedMap<V> {
+    pub fn new() -> OrderedMap<V> {
+        OrderedMap {
+            entries: Vec::new(),
+        }
+    }
+
+    pub fn insert(&mut self, key: String, val: V) {
+        for (k, v) in self.entries.iter_mut() {
+            if k == &key {
+                *v = val;
+                return;
+            }
+        }
+        self.entries.push((key, val));
+    }
+
+    pub fn get(&self, key: &str) -> Option<&V> {
+        for (k, v) in self.entries.iter() {
+            if k == key {
+                return Some(v);
+            }
+        }
+        None
+    }
+
+    pub fn get_mut(&mut self, key: &str) -> Option<&mut V> {
+        for (k, v) in self.entries.iter_mut() {
+            if k == key {
+                return Some(v);
+            }
+        }
+        None
+    }
+}
+
+impl<V: Serialize> Serialize for OrderedMap<V> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let mut map = serializer.serialize_map(Some(self.entries.len()))?;
+        for (k, v) in self.entries.iter() {
+            map.serialize_entry(k.as_str(), v)?;
+        }
+        map.end()
+    }
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct MachineInfo {
+    pub cpu: String,
+    pub arch: String,
+    pub physical_cores: Option<usize>,
+    pub logical_cores: usize,
+    pub cpu_base_mhz: Option<u32>,
+    pub l2_cache_kb: Option<u64>,
+    pub l3_cache_kb: Option<u64>,
+    pub ram_gb: Option<f64>,
+    pub os: String,
+    pub os_version: String,
+    pub kernel: String,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct LibraryEntry {
+    pub lib: String,
+    pub benchmarks: Vec<String>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct LanguageMeta {
+    pub label: String,
+    pub version: String,
+    pub flags: String,
+    pub libraries: Vec<LibraryEntry>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct Meta {
+    pub timestamp: String,
+    pub machine: MachineInfo,
+    pub os: String,
+    pub cpu: String,
+    pub cores: usize,
+    pub ram_gb: Option<f64>,
+    pub runs: usize,
+    pub warmup: usize,
+    pub languages: OrderedMap<LanguageMeta>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct LangSummary {
+    pub geomean_vs_fero: Option<f64>,
+    pub by_category_vs_fero: OrderedMap<Option<f64>>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(untagged)]
+pub enum BenchLangResult {
+    Ok {
+        median_ms: f64,
+        mean_ms: f64,
+        min_ms: f64,
+        max_ms: f64,
+        stddev_ms: f64,
+        runs_ms: Vec<f64>,
+        peak_rss_mb: Option<f64>,
+        compile_ms: f64,
+        binary_kb: f64,
+    },
+    Err {
+        error: String,
+    },
+}
+
+impl BenchLangResult {
+    pub fn median_ms(&self) -> Option<f64> {
+        match self {
+            BenchLangResult::Ok { median_ms, .. } => Some(*median_ms),
+            BenchLangResult::Err { .. } => None,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct BenchEntry {
+    pub id: String,
+    pub name: String,
+    pub category: String,
+    pub description: String,
+    pub checksum: Option<String>,
+    pub results: OrderedMap<BenchLangResult>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct Report {
+    pub schema_version: u32,
+    pub meta: Meta,
+    pub summary: OrderedMap<LangSummary>,
+    pub benchmarks: Vec<BenchEntry>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(untagged)]
+pub enum ManifestRun {
+    Full {
+        file: String,
+        timestamp: String,
+        fero_version: String,
+        platform: String,
+        os: String,
+        arch: String,
+        cpu: String,
+        runs: Option<u64>,
+    },
+    Fallback {
+        file: String,
+        timestamp: String,
+        fero_version: String,
+        platform: String,
+    },
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct Manifest {
+    pub latest: String,
+    pub history: Vec<String>,
+    pub runs: Vec<ManifestRun>,
+}
+
+// --- Statistics --------------------------------------------------------------
+
+pub fn round_n(v: f64, digits: i32) -> f64 {
+    let factor = match digits {
+        1 => 10.0,
+        2 => 100.0,
+        3 => 1000.0,
+        _ => 10.0f64.powi(digits),
+    };
+    let r = (v * factor).round() / factor;
+    if r == 0.0 { 0.0 } else { r }
+}
+
+pub fn median(xs: &[f64]) -> f64 {
+    if xs.is_empty() {
+        return 0.0;
+    }
+    let mut sorted = xs.to_vec();
+    sorted.sort_by(|a, b| a.total_cmp(b));
+    let n = sorted.len();
+    if n % 2 == 1 {
+        sorted[n / 2]
+    } else {
+        (sorted[n / 2 - 1] + sorted[n / 2]) / 2.0
+    }
+}
+
+pub fn mean(xs: &[f64]) -> f64 {
+    if xs.is_empty() {
+        return 0.0;
+    }
+    let mut sum = 0.0;
+    for x in xs.iter() {
+        sum += *x;
+    }
+    sum / xs.len() as f64
+}
+
+pub fn stddev(xs: &[f64]) -> f64 {
+    if xs.len() <= 1 {
+        return 0.0;
+    }
+    let m = mean(xs);
+    let mut sum_sq = 0.0;
+    for x in xs.iter() {
+        let d = *x - m;
+        sum_sq += d * d;
+    }
+    (sum_sq / (xs.len() - 1) as f64).sqrt()
+}
+
+pub fn min_val(xs: &[f64]) -> f64 {
+    let mut m = f64::INFINITY;
+    for x in xs.iter() {
+        if *x < m {
+            m = *x;
+        }
+    }
+    if m.is_infinite() { 0.0 } else { m }
+}
+
+pub fn max_val(xs: &[f64]) -> f64 {
+    let mut m = f64::NEG_INFINITY;
+    for x in xs.iter() {
+        if *x > m {
+            m = *x;
+        }
+    }
+    if m.is_infinite() { 0.0 } else { m }
+}
+
+pub fn geomean(xs: &[f64]) -> Option<f64> {
+    if xs.is_empty() {
+        return None;
+    }
+    let mut log_sum = 0.0;
+    for x in xs.iter() {
+        log_sum += x.ln();
+    }
+    Some(round_n((log_sum / xs.len() as f64).exp(), 3))
+}
+
+pub fn compute_summary(langs: &[String], bench_results: &[BenchEntry]) -> OrderedMap<LangSummary> {
+    let mut summary = OrderedMap::new();
+    for lang in langs.iter() {
+        let mut ratios: Vec<f64> = Vec::new();
+        let mut by_cat: OrderedMap<Vec<f64>> = OrderedMap::new();
+
+        for br in bench_results.iter() {
+            let fr_med = br.results.get("fero").and_then(|r| r.median_ms());
+            let lr_med = br.results.get(lang.as_str()).and_then(|r| r.median_ms());
+            if let (Some(fm), Some(lm)) = (fr_med, lr_med) {
+                if fm > 0.0 && lm > 0.0 {
+                    let ratio = lm / fm;
+                    ratios.push(ratio);
+                    match by_cat.get_mut(br.category.as_str()) {
+                        Some(v) => v.push(ratio),
+                        None => by_cat.insert(br.category.clone(), vec![ratio]),
+                    }
+                }
+            }
+        }
+
+        let mut by_cat_gm: OrderedMap<Option<f64>> = OrderedMap::new();
+        for (cat, vals) in by_cat.entries.iter() {
+            by_cat_gm.insert(cat.clone(), geomean(vals.as_slice()));
+        }
+
+        summary.insert(
+            lang.clone(),
+            LangSummary {
+                geomean_vs_fero: geomean(ratios.as_slice()),
+                by_category_vs_fero: by_cat_gm,
+            },
+        );
+    }
+    summary
+}
+
+// --- Writing latest.json, history/<ts>.json, and manifest.json ---------------
+
+fn write_pretty_json<T: Serialize>(path: &Path, val: &T) -> Result<(), String> {
+    let mut text = json::to_string_pretty(val)
+        .map_err(|e| format!("Failed to serialize JSON for {}: {}", path.display(), e))?;
+    text.push('\n');
+    fs::write(path, text).map_err(|e| format!("Failed to write {}: {}", path.display(), e))
+}
+
+fn non_empty_str(v: Option<&JsonValue>) -> Option<String> {
+    v.and_then(|x| x.as_str())
+        .filter(|s| !s.is_empty())
+        .map(|s| s.to_string())
+}
+
+pub fn write_results_and_manifest(
+    results_dir: &Path,
+    now_utc: DateTime<Utc>,
+    report: &Report,
+) -> Result<(PathBuf, PathBuf), String> {
+    let hist_dir = results_dir.join("history");
+    fs::create_dir_all(&hist_dir)
+        .map_err(|e| format!("Failed to create {}: {}", hist_dir.display(), e))?;
+
+    let latest_path = results_dir.join("latest.json");
+    let hist_name = format!("{}.json", now_utc.format("%Y%m%d-%H%M%S"));
+    let hist_path = hist_dir.join(&hist_name);
+
+    write_pretty_json(&latest_path, report)?;
+    write_pretty_json(&hist_path, report)?;
+
+    let mut hist_files: Vec<String> = Vec::new();
+    let entries = fs::read_dir(&hist_dir)
+        .map_err(|e| format!("Failed to read {}: {}", hist_dir.display(), e))?;
+    for entry_res in entries {
+        if let Ok(entry) = entry_res {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if name.ends_with(".json") {
+                hist_files.push(name);
+            }
+        }
+    }
+    hist_files.sort_by(|a, b| b.cmp(a));
+
+    let mut runs_meta: Vec<ManifestRun> = Vec::new();
+    for fn_name in hist_files.iter() {
+        let fp = hist_dir.join(fn_name);
+        let rel_file = format!("history/{}", fn_name);
+        let parsed = fs::read_to_string(&fp)
+            .ok()
+            .and_then(|s| json::from_str::<JsonValue>(s.as_str()).ok());
+        match parsed {
+            Some(hdata) => {
+                let hm = hdata.get("meta");
+                let mach = hm.and_then(|m| m.get("machine"));
+                let fv = hm
+                    .and_then(|m| m.get("languages"))
+                    .and_then(|l| l.get("fero"))
+                    .and_then(|f| f.get("version"))
+                    .and_then(|v| v.as_str())
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or("unknown")
+                    .to_string();
+                let os_name = non_empty_str(mach.and_then(|m| m.get("os")))
+                    .or_else(|| non_empty_str(hm.and_then(|m| m.get("os"))))
+                    .unwrap_or_else(|| "Unknown".to_string());
+                let arch = non_empty_str(mach.and_then(|m| m.get("arch"))).unwrap_or_default();
+                let plat = if !arch.is_empty() && !os_name.contains(arch.as_str()) {
+                    format!("{} ({})", os_name, arch)
+                } else {
+                    os_name
+                };
+                let os_field =
+                    non_empty_str(hm.and_then(|m| m.get("os"))).unwrap_or_else(|| plat.clone());
+                let cpu = non_empty_str(mach.and_then(|m| m.get("cpu")))
+                    .or_else(|| non_empty_str(hm.and_then(|m| m.get("cpu"))))
+                    .unwrap_or_default();
+                let timestamp = hm
+                    .and_then(|m| m.get("timestamp"))
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .to_string();
+                let runs = hm.and_then(|m| m.get("runs")).and_then(|v| v.as_u64());
+                runs_meta.push(ManifestRun::Full {
+                    file: rel_file,
+                    timestamp,
+                    fero_version: fv,
+                    platform: plat,
+                    os: os_field,
+                    arch,
+                    cpu,
+                    runs,
+                });
+            }
+            None => {
+                runs_meta.push(ManifestRun::Fallback {
+                    file: rel_file,
+                    timestamp: String::new(),
+                    fero_version: "unknown".to_string(),
+                    platform: "Unknown".to_string(),
+                });
+            }
+        }
+    }
+
+    let manifest = Manifest {
+        latest: "latest.json".to_string(),
+        history: hist_files
+            .iter()
+            .map(|f| format!("history/{}", f))
+            .collect(),
+        runs: runs_meta,
+    };
+    let manifest_path = results_dir.join("manifest.json");
+    write_pretty_json(&manifest_path, &manifest)?;
+
+    Ok((latest_path, hist_path))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stats_match_python_statistics() {
+        let xs = [660.36, 663.59, 664.05, 662.48, 666.16];
+        assert_eq!(round_n(median(&xs), 2), 663.59);
+        assert_eq!(round_n(mean(&xs), 2), 663.33);
+        assert_eq!(round_n(min_val(&xs), 2), 660.36);
+        assert_eq!(round_n(max_val(&xs), 2), 666.16);
+        assert_eq!(round_n(stddev(&xs), 2), 2.13);
+        assert_eq!(round_n(median(&[10.0, 20.0]), 2), 15.0);
+        assert_eq!(stddev(&[42.0]), 0.0);
+        assert_eq!(geomean(&[1.0, 4.0]), Some(2.0));
+        assert_eq!(geomean(&[]), None);
+    }
+
+    #[test]
+    fn report_and_manifest_schema_parity() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let now = Utc::now();
+        let mut langs_meta = OrderedMap::new();
+        langs_meta.insert(
+            "fero".to_string(),
+            LanguageMeta {
+                label: "Fero".to_string(),
+                version: "Fero 0.7.0".to_string(),
+                flags: "fero build".to_string(),
+                libraries: vec![LibraryEntry {
+                    lib: "compress 0.1.2".to_string(),
+                    benchmarks: vec!["compress_zlib".to_string()],
+                }],
+            },
+        );
+        let mut results = OrderedMap::new();
+        results.insert(
+            "fero".to_string(),
+            BenchLangResult::Ok {
+                median_ms: 100.0,
+                mean_ms: 100.5,
+                min_ms: 99.0,
+                max_ms: 102.0,
+                stddev_ms: 1.5,
+                runs_ms: vec![99.0, 100.0, 102.0],
+                peak_rss_mb: Some(4.33),
+                compile_ms: 93.7,
+                binary_kb: 171.5,
+            },
+        );
+        results.insert(
+            "cpp".to_string(),
+            BenchLangResult::Err {
+                error: "compile error".to_string(),
+            },
+        );
+        let bench_results = vec![BenchEntry {
+            id: "fib_rec".to_string(),
+            name: "Fibonacci (Recursive)".to_string(),
+            category: "cpu".to_string(),
+            description: "Recursive fib(42)".to_string(),
+            checksum: Some("267914296".to_string()),
+            results,
+        }];
+        let summary = compute_summary(&["fero".to_string(), "cpp".to_string()], &bench_results);
+        let machine = MachineInfo {
+            cpu: "Test CPU".to_string(),
+            arch: "x86_64".to_string(),
+            physical_cores: Some(8),
+            logical_cores: 16,
+            cpu_base_mhz: Some(3200),
+            l2_cache_kb: Some(8192),
+            l3_cache_kb: Some(16384),
+            ram_gb: Some(32.0),
+            os: "Windows 11 (Build 26320)".to_string(),
+            os_version: "10.0.26320".to_string(),
+            kernel: "Windows-10.0.26320".to_string(),
+        };
+        let report = Report {
+            schema_version: 1,
+            meta: Meta {
+                timestamp: now.format("%Y-%m-%dT%H:%M:%SZ").to_string(),
+                machine,
+                os: "Windows 11 (Build 26320) (x86_64)".to_string(),
+                cpu: "Test CPU".to_string(),
+                cores: 16,
+                ram_gb: Some(32.0),
+                runs: 5,
+                warmup: 1,
+                languages: langs_meta,
+            },
+            summary,
+            benchmarks: bench_results,
+        };
+
+        let (latest_path, hist_path) =
+            write_results_and_manifest(tmp.path(), now, &report).unwrap();
+        assert!(latest_path.is_file());
+        assert!(hist_path.is_file());
+        let latest_json = fs::read_to_string(&latest_path).unwrap();
+        let parsed: JsonValue = json::from_str(latest_json.as_str()).unwrap();
+        assert_eq!(parsed["schema_version"].as_u64(), Some(1));
+        assert_eq!(parsed["meta"]["cores"].as_u64(), Some(16));
+        assert_eq!(
+            parsed["benchmarks"][0]["results"]["fero"]["median_ms"].as_f64(),
+            Some(100.0)
+        );
+        assert_eq!(
+            parsed["benchmarks"][0]["results"]["cpp"]["error"].as_str(),
+            Some("compile error")
+        );
+
+        let manifest_json = fs::read_to_string(tmp.path().join("manifest.json")).unwrap();
+        let mval: JsonValue = json::from_str(manifest_json.as_str()).unwrap();
+        assert_eq!(mval["latest"].as_str(), Some("latest.json"));
+        assert_eq!(mval["runs"][0]["fero_version"].as_str(), Some("Fero 0.7.0"));
+        assert_eq!(mval["runs"][0]["runs"].as_u64(), Some(5));
+    }
+}

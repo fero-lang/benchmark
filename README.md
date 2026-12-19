@@ -37,8 +37,10 @@ Interactive benchmark report (powered directly by `results/latest.json`):
 
 ## Running Locally
 
+The benchmark runner is written in Fero (using `std::process::Command::output_with_usage`, `sysinfo`, `which`, `tempfile`, `toml`, `cli`, `chrono`, `json`, and `serde`):
+
 ```bash
-python run.py
+fero run
 ```
 
 The runner always executes the fixed canonical suite (all 6 languages, all 20 scenarios, `1` warmup + `5` timed runs with deterministic checksum verification and Peak RSS measurement) and writes results to `results/latest.json` and `results/history/`. Commit and push to `main` to automatically update the GitHub Pages dashboard.
@@ -48,8 +50,10 @@ Compile times measure **cold compilation** with a prebuilt standard library base
 To point to a specific `fero` binary instead of `fero` on `PATH`:
 
 ```bash
-python run.py --fero /path/to/fero
+fero run -- --fero /path/to/fero
 ```
+
+*(Note: building the native Fero runner requires Fero with `std::process::ResourceUsage`; a legacy `python run.py` script is also retained in the repository for earlier Fero releases.)*
 
 ## License
 

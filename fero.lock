@@ -1,0 +1,65 @@
+# Resolved dependencies (written by fero: keep it with the code;
+# fero update resolves them again).
+
+[[registry]]
+name = "chrono"
+req = "0.1.1"
+version = "0.1.1"
+archive = "https://github.com/fero-lang/registry/releases/download/chrono-0.1.1/chrono-0.1.1.zip"
+sha256 = "256b0f143a9583062e4771ad8c5633c8679200aee7dd6f666533bd60a98cc32d"
+
+[[registry]]
+name = "cli"
+req = "0.1.1"
+version = "0.1.1"
+archive = "https://github.com/fero-lang/registry/releases/download/cli-0.1.1/cli-0.1.1.zip"
+sha256 = "103ea2b411a4f80277e2d62e5739d518c5ba34103eaadf26f1ee51ec36ed521c"
+
+[[registry]]
+name = "json"
+req = "0.1.1"
+version = "0.1.1"
+archive = "https://github.com/fero-lang/registry/releases/download/json-0.1.1/json-0.1.1.zip"
+sha256 = "26afbae949646deb35e5cdab0c7630a519f077066b5e0f7006bede58f23b9da0"
+
+[[registry]]
+name = "serde"
+req = "0.1.0"
+version = "0.1.1"
+archive = "https://github.com/fero-lang/registry/releases/download/serde-0.1.1/serde-0.1.1.zip"
+sha256 = "16b294df482d2f67ef75335bf2d9729392534c8429fe3eea3b2c499a335f9938"
+
+[[registry]]
+name = "serde"
+req = "0.1.1"
+version = "0.1.1"
+archive = "https://github.com/fero-lang/registry/releases/download/serde-0.1.1/serde-0.1.1.zip"
+sha256 = "16b294df482d2f67ef75335bf2d9729392534c8429fe3eea3b2c499a335f9938"
+
+[[registry]]
+name = "sysinfo"
+req = "0.1.0"
+version = "0.1.0"
+archive = "https://github.com/fero-lang/registry/releases/download/sysinfo-0.1.0/sysinfo-0.1.0.zip"
+sha256 = "9bab05cfd2232068c0e251306d6202d224c465b917b2730435ca61c9c6c9971d"
+
+[[registry]]
+name = "tempfile"
+req = "0.1.0"
+version = "0.1.0"
+archive = "https://github.com/fero-lang/registry/releases/download/tempfile-0.1.0/tempfile-0.1.0.zip"
+sha256 = "bfb85afde73f6b717071d5362cea6c6a465a5f4102939314bb5faf6247bfa1ce"
+
+[[registry]]
+name = "toml"
+req = "0.1.0"
+version = "0.1.0"
+archive = "https://github.com/fero-lang/registry/releases/download/toml-0.1.0/toml-0.1.0.zip"
+sha256 = "086fbada196ddddf0aeeb0b5af51749ff3f462fda5acd5d262048320545c900a"
+
+[[registry]]
+name = "which"
+req = "0.1.0"
+version = "0.1.0"
+archive = "https://github.com/fero-lang/registry/releases/download/which-0.1.0/which-0.1.0.zip"
+sha256 = "949cc9aa4033dd4c091a3450892f4facd97c1929355520d09f90c7e0b9e3bad1"

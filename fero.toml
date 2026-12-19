@@ -1,0 +1,17 @@
+[workspace]
+exclude = ["benchmarks"]
+
+[package]
+name = "fero-benchmark"
+version = "0.1.0"
+description = "Fero Cross-Language Benchmark Runner"
+
+[dependencies]
+chrono = "0.1.1"
+cli = "0.1.1"
+json = "0.1.1"
+serde = "0.1.1"
+sysinfo = "0.1.0"
+tempfile = "0.1.0"
+toml = "0.1.0"
+which = "0.1.0"

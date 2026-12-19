@@ -1,0 +1,228 @@
+use std::{
+    env,
+    path::{Path, PathBuf},
+};
+
+pub const LANG_ORDER: [&str; 6] = ["fero", "rust", "go", "cpp", "node", "java"];
+
+pub struct BenchDef {
+    pub id: &'static str,
+    pub name: &'static str,
+    pub category: &'static str,
+    pub desc: &'static str,
+}
+
+pub const BENCHMARKS: [BenchDef; 20] = [
+    BenchDef {
+        id: "fib_rec",
+        name: "Fibonacci (Recursive)",
+        category: "cpu",
+        desc: "Recursive fib(42): call overhead and stack frames",
+    },
+    BenchDef {
+        id: "primes_sieve",
+        name: "Primes Sieve (50M)",
+        category: "cpu",
+        desc: "Sieve of Eratosthenes up to 50,000,000",
+    },
+    BenchDef {
+        id: "mandelbrot",
+        name: "Mandelbrot (2000×2000)",
+        category: "cpu",
+        desc: "2000×2000 Mandelbrot set, max_iter=100 (f64)",
+    },
+    BenchDef {
+        id: "nbody",
+        name: "N-Body (5M steps)",
+        category: "cpu",
+        desc: "5-body solar system gravitational simulation (f64 + sqrt)",
+    },
+    BenchDef {
+        id: "matmul",
+        name: "Matrix Multiply (512²)",
+        category: "cpu",
+        desc: "Dense 512×512 f64 matrix multiplication (ikj cache order)",
+    },
+    BenchDef {
+        id: "str_words",
+        name: "UTF-8 Word Frequency",
+        category: "cpu",
+        desc: "Split, lowercase, and count word frequencies across deterministic UTF-8 text",
+    },
+    BenchDef {
+        id: "fmt_parse",
+        name: "Number Format & Parse",
+        category: "cpu",
+        desc: "Format 300k integers & floats to text and parse them back",
+    },
+    BenchDef {
+        id: "heap_dijkstra",
+        name: "Dijkstra Shortest Path",
+        category: "cpu",
+        desc: "Single-source shortest paths on a 50k-node, 250k-edge graph using a priority queue",
+    },
+    BenchDef {
+        id: "sha256_hash",
+        name: "SHA-256 (128 MiB)",
+        category: "cpu",
+        desc: "SHA-256 digest over 128 MiB of deterministic data",
+    },
+    BenchDef {
+        id: "compress_zlib",
+        name: "Zlib Compress (8 MiB)",
+        category: "cpu",
+        desc: "Zlib (RFC 1950) default-level compress and decompress of an 8 MiB structured payload",
+    },
+    BenchDef {
+        id: "regex_match",
+        name: "Regex Log Scan",
+        category: "cpu",
+        desc: "Compile and match structured regex patterns across a deterministic log corpus",
+    },
+    BenchDef {
+        id: "binary_trees",
+        name: "Binary Trees (Depth 17)",
+        category: "memory",
+        desc: "Allocate, traverse, and drop/GC binary trees up to depth 17",
+    },
+    BenchDef {
+        id: "sort_vec",
+        name: "Sort 2M Integers",
+        category: "memory",
+        desc: "Generate and sort 2,000,000 deterministic 31-bit integers",
+    },
+    BenchDef {
+        id: "sort_strings",
+        name: "Sort 300k Strings",
+        category: "memory",
+        desc: "Generate and sort 300,000 heap-allocated strings",
+    },
+    BenchDef {
+        id: "hashmap_ops",
+        name: "HashMap (500k Ops)",
+        category: "memory",
+        desc: "500k inserts, 500k lookups, 250k deletes, 500k lookups",
+    },
+    BenchDef {
+        id: "alloc_churn",
+        name: "Allocation Churn",
+        category: "memory",
+        desc: "Steady live working set with 200k variable-size buffer allocations and drops",
+    },
+    BenchDef {
+        id: "par_primes",
+        name: "Parallel Primes (20M)",
+        category: "concurrency",
+        desc: "8-thread prime counting up to 20,000,000",
+    },
+    BenchDef {
+        id: "file_io",
+        name: "Sequential File I/O",
+        category: "io",
+        desc: "Write & read 128 MiB in 64 KiB chunks with FNV-1a checksum",
+    },
+    BenchDef {
+        id: "tcp_echo",
+        name: "TCP Echo (20k RTT)",
+        category: "io",
+        desc: "20,000 loopback TCP 64-byte echo round-trips (TCP_NODELAY; async runtime: Fero/Tokio/Go/Node/Java VT)",
+    },
+    BenchDef {
+        id: "http_bench",
+        name: "HTTP/1.1 Keep-Alive",
+        category: "io",
+        desc: "8 concurrent workers × 500 HTTP/1.1 GET /ping requests (4,000 total; async runtime: Fero/Tokio/Go/Node/Java VT)",
+    },
+];
+
+pub fn lang_label(lang: &str) -> &'static str {
+    match lang {
+        "fero" => "Fero",
+        "rust" => "Rust",
+        "go" => "Go",
+        "cpp" => "C++",
+        "node" => "Node.js",
+        "java" => "Java",
+        _ => "Unknown",
+    }
+}
+
+pub fn lang_flags(lang: &str, cpp_cc: Option<&Path>, is_msvc_cc: bool) -> String {
+    match lang {
+        "fero" => "fero build".to_string(),
+        "rust" => "rustc -C opt-level=3".to_string(),
+        "go" => "go build".to_string(),
+        "cpp" => {
+            if is_msvc_cc {
+                "cl /O2 /std:c++20".to_string()
+            } else {
+                let name = cpp_cc
+                    .and_then(|p| p.file_name())
+                    .and_then(|s| s.to_str())
+                    .unwrap_or("c++");
+                format!("{} -O3 -std=c++20", name)
+            }
+        }
+        "node" => "node (V8 JIT)".to_string(),
+        "java" => "javac + java (HotSpot)".to_string(),
+        _ => String::new(),
+    }
+}
+
+#[cfg(target_os = "windows")]
+pub const IS_WIN: bool = true;
+
+#[cfg(not(target_os = "windows"))]
+pub const IS_WIN: bool = false;
+
+pub fn exe_suffix() -> &'static str {
+    if IS_WIN { ".exe" } else { "" }
+}
+
+pub struct WorkspacePaths {
+    pub root: PathBuf,
+    pub bench_dir: PathBuf,
+    pub results_dir: PathBuf,
+    pub work_dir: PathBuf,
+    pub build_dir: PathBuf,
+}
+
+impl WorkspacePaths {
+    pub fn resolve() -> WorkspacePaths {
+        let root = resolve_root();
+        let bench_dir = root.join("benchmarks");
+        let results_dir = root.join("results");
+        let work_dir = root.join(".work");
+        let build_dir = work_dir.join("build");
+        WorkspacePaths {
+            root,
+            bench_dir,
+            results_dir,
+            work_dir,
+            build_dir,
+        }
+    }
+}
+
+fn resolve_root() -> PathBuf {
+    if let Ok(cwd) = env::current_dir() {
+        if cwd.join("benchmarks").is_dir() {
+            return cwd;
+        }
+    }
+    if let Ok(exe) = env::current_exe() {
+        let mut cur = exe.parent();
+        let mut depth = 0;
+        while let Some(dir) = cur {
+            if dir.join("benchmarks").is_dir() {
+                return dir.to_path_buf();
+            }
+            cur = dir.parent();
+            depth += 1;
+            if depth > 5 {
+                break;
+            }
+        }
+    }
+    env::current_dir().unwrap_or_else(|_| PathBuf::from("."))
+}

@@ -1,0 +1,464 @@
+#[cfg(target_os = "windows")]
+use std::os::windows::process::CommandExt;
+use std::{
+    collections::HashMap,
+    env,
+    ffi::OsStr,
+    fs,
+    path::{Path, PathBuf},
+    process::{Command, Output, Stdio},
+    time::Instant,
+};
+
+use crate::{
+    config::IS_WIN,
+    report::{MachineInfo, round_n},
+};
+
+/// Process environment map (case-insensitive key lookup on Windows).
+#[derive(Clone, Debug)]
+pub struct EnvMap {
+    vars: Vec<(String, String)>,
+}
+
+impl EnvMap {
+    pub fn from_current() -> EnvMap {
+        let mut vars = Vec::new();
+        for (k, v) in env::vars() {
+            vars.push((k, v));
+        }
+        EnvMap { vars }
+    }
+
+    fn key_eq(a: &str, b: &str) -> bool {
+        if IS_WIN {
+            a.eq_ignore_ascii_case(b)
+        } else {
+            a == b
+        }
+    }
+
+    pub fn get(&self, key: &str) -> Option<&str> {
+        for (k, v) in self.vars.iter() {
+            if EnvMap::key_eq(k.as_str(), key) {
+                return Some(v.as_str());
+            }
+        }
+        None
+    }
+
+    pub fn set(&mut self, key: String, val: String) {
+        for (k, v) in self.vars.iter_mut() {
+            if EnvMap::key_eq(k.as_str(), key.as_str()) {
+                *v = val;
+                return;
+            }
+        }
+        self.vars.push((key, val));
+    }
+
+    pub fn with_var(&self, key: &str, val: String) -> EnvMap {
+        let mut copy = self.clone();
+        copy.set(key.to_string(), val);
+        copy
+    }
+
+    pub fn apply_to(&self, cmd: &mut Command) {
+        cmd.env_clear();
+        for (k, v) in self.vars.iter() {
+            cmd.env(k.as_str(), v.as_str());
+        }
+    }
+}
+
+/// Runs a command to completion, returning captured Output.
+pub fn run_output(
+    program: &str,
+    args: &[String],
+    cwd: Option<&Path>,
+    env: &EnvMap,
+) -> Result<Output, String> {
+    let mut cmd = Command::new(program);
+    for a in args.iter() {
+        cmd.arg(a.as_str());
+    }
+    if let Some(dir) = cwd {
+        cmd.current_dir(dir);
+    }
+    env.apply_to(&mut cmd);
+    std::task::block_on(cmd.output())
+        .map_err(|e| format!("Failed to spawn {} {}: {}", program, args.join(" "), e))
+}
+
+/// Runs a command with high-resolution wall-clock timing and Peak RSS via
+/// `Command::output_with_usage()`.
+pub fn run_timed(
+    cmd_args: &[String],
+    cwd: Option<&Path>,
+    env: &EnvMap,
+) -> Result<(f64, Option<f64>, String), String> {
+    if cmd_args.is_empty() {
+        return Err("empty command".to_string());
+    }
+    let mut cmd = Command::new(cmd_args[0].as_str());
+    for a in cmd_args[1..].iter() {
+        cmd.arg(a.as_str());
+    }
+    if let Some(dir) = cwd {
+        cmd.current_dir(dir);
+    }
+    env.apply_to(&mut cmd);
+
+    let t0 = Instant::now();
+    let (out, usage) = std::task::block_on(cmd.output_with_usage())
+        .map_err(|e| format!("Failed to run {}: {}", cmd_args.join(" "), e))?;
+    let elapsed_ms = t0.elapsed().as_millis_f64();
+
+    if !out.status.success() {
+        let rc = out
+            .status
+            .code()
+            .map(|c| c.to_string())
+            .unwrap_or_else(|| out.status.to_string());
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        return Err(format!(
+            "Run failed ({}): {}\n{}",
+            rc,
+            cmd_args.join(" "),
+            stderr
+        ));
+    }
+
+    let rss_mb = if usage.max_rss_bytes > 0 {
+        Some(usage.max_rss_bytes as f64 / (1024.0 * 1024.0))
+    } else {
+        None
+    };
+    let stdout = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    Ok((elapsed_ms, rss_mb, stdout))
+}
+
+/// Captures Visual Studio `vcvars64.bat` environment on Windows when MSVC `cl`
+/// is not already configured in the environment.
+#[cfg(target_os = "windows")]
+pub fn load_msvc_env(base_env: EnvMap) -> EnvMap {
+    let cwd = env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+    let has_include = base_env
+        .get("INCLUDE")
+        .map(|s| !s.is_empty())
+        .unwrap_or(false);
+    let has_lib = base_env.get("LIB").map(|s| !s.is_empty()).unwrap_or(false);
+    let path_os = base_env.get("PATH").map(OsStr::new);
+    if has_include && has_lib && which::which_in("cl", path_os, &cwd).is_ok() {
+        return base_env;
+    }
+
+    let mut candidates: Vec<PathBuf> = Vec::new();
+    let pf86 = base_env
+        .get("ProgramFiles(x86)")
+        .unwrap_or("C:\\Program Files (x86)");
+    let vswhere = PathBuf::from(pf86)
+        .join("Microsoft Visual Studio")
+        .join("Installer")
+        .join("vswhere.exe");
+    if vswhere.is_file() {
+        let mut cmd = Command::new(&vswhere);
+        cmd.args([
+            "-latest",
+            "-products",
+            "*",
+            "-requires",
+            "Microsoft.VisualStudio.Component.VC.Tools.x86.x64",
+            "-property",
+            "installationPath",
+        ]);
+        cmd.stderr(Stdio::null());
+        if let Ok(out) = std::task::block_on(cmd.output()) {
+            if out.status.success() {
+                let inst = String::from_utf8_lossy(&out.stdout).trim().to_string();
+                if !inst.is_empty() {
+                    candidates.push(
+                        PathBuf::from(inst)
+                            .join("VC")
+                            .join("Auxiliary")
+                            .join("Build")
+                            .join("vcvars64.bat"),
+                    );
+                }
+            }
+        }
+    }
+
+    for ed in ["Enterprise", "Professional", "Community", "BuildTools"] {
+        candidates.push(PathBuf::from(format!(
+            "C:\\Program Files\\Microsoft Visual Studio\\2022\\{}\\VC\\Auxiliary\\Build\\vcvars64.bat",
+            ed
+        )));
+    }
+
+    for bat in candidates.iter() {
+        if !bat.is_file() {
+            continue;
+        }
+        let mut cmd = Command::new("cmd");
+        cmd.raw_arg(format!("/c \"\"{}\" >nul && set\"", bat.display()));
+        cmd.stderr(Stdio::null());
+        if let Ok(out) = std::task::block_on(cmd.output()) {
+            if out.status.success() {
+                let text = String::from_utf8_lossy(&out.stdout);
+                let mut merged = base_env.clone();
+                for line in text.lines() {
+                    if let Some(eq) = line.find('=') {
+                        let k = &line[..eq];
+                        let v = &line[eq + 1..];
+                        if !k.is_empty() {
+                            merged.set(k.to_string(), v.to_string());
+                        }
+                    }
+                }
+                return merged;
+            }
+        }
+    }
+
+    base_env
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn load_msvc_env(base_env: EnvMap) -> EnvMap {
+    base_env
+}
+
+/// Collects host hardware and OS configuration natively via
+/// `sysinfo::system_info()`.
+pub fn detect_machine() -> MachineInfo {
+    let info = sysinfo::system_info();
+    let cpu = if info.cpu.model.is_empty() {
+        info.cpu.arch.clone()
+    } else {
+        info.cpu.model.trim().to_string()
+    };
+    let arch = info.cpu.arch.clone();
+    let physical_cores = if info.cpu.physical_cores > 0 {
+        Some(info.cpu.physical_cores)
+    } else {
+        None
+    };
+    let logical_cores = info.cpu.logical_cores.max(1);
+    let cpu_base_mhz = if info.cpu.base_mhz > 0 {
+        Some(info.cpu.base_mhz)
+    } else {
+        None
+    };
+    let l2_cache_kb = if info.cpu.l2_cache_bytes > 0 {
+        Some(info.cpu.l2_cache_bytes / 1024)
+    } else {
+        None
+    };
+    let l3_cache_kb = if info.cpu.l3_cache_bytes > 0 {
+        Some(info.cpu.l3_cache_bytes / 1024)
+    } else {
+        None
+    };
+    let ram_gb = if info.memory.total_bytes > 0 {
+        Some(round_n(
+            info.memory.total_bytes as f64 / (1024.0 * 1024.0 * 1024.0),
+            1,
+        ))
+    } else {
+        None
+    };
+
+    let (os, os_version, kernel) = if IS_WIN {
+        let build_major = info.os.build.split('.').next().unwrap_or("");
+        let os_str = if !build_major.is_empty() {
+            format!("{} (Build {})", info.os.name, build_major)
+        } else {
+            info.os.name.clone()
+        };
+        let ver_str = if !build_major.is_empty() {
+            format!("10.0.{}", build_major)
+        } else {
+            info.os.version.clone()
+        };
+        let kern_str = if !info.os.build.is_empty() {
+            format!("Windows-10.0.{}", info.os.build)
+        } else {
+            info.os.name.clone()
+        };
+        (os_str, ver_str, kern_str)
+    } else {
+        let os_str =
+            if !info.os.version.is_empty() && !info.os.name.contains(info.os.version.as_str()) {
+                format!("{} {}", info.os.name, info.os.version)
+            } else {
+                info.os.name.clone()
+            };
+        let ver_str = info.os.version.clone();
+        let kern_str = if !info.os.build.is_empty() {
+            info.os.build.clone()
+        } else {
+            info.os.name.clone()
+        };
+        (os_str, ver_str, kern_str)
+    };
+
+    MachineInfo {
+        cpu,
+        arch,
+        physical_cores,
+        logical_cores,
+        cpu_base_mhz,
+        l2_cache_kb,
+        l3_cache_kb,
+        ram_gb,
+        os,
+        os_version,
+        kernel,
+    }
+}
+
+pub fn first_line(
+    program: &str,
+    args: &[&str],
+    env: &EnvMap,
+    prefer_stderr: bool,
+    require_ok: bool,
+) -> String {
+    let owned_args: Vec<String> = args.iter().map(|s| s.to_string()).collect();
+    let out = match run_output(program, owned_args.as_slice(), None, env) {
+        Ok(o) => o,
+        Err(_) => return String::new(),
+    };
+    if require_ok && !out.status.success() {
+        return String::new();
+    }
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    let raw = if prefer_stderr {
+        if !stderr.trim().is_empty() {
+            stderr.as_ref()
+        } else {
+            stdout.as_ref()
+        }
+    } else if !stdout.trim().is_empty() {
+        stdout.as_ref()
+    } else {
+        stderr.as_ref()
+    };
+    match raw.trim().lines().next() {
+        Some(line) => line.trim().to_string(),
+        None => String::new(),
+    }
+}
+
+pub fn detect_cpp_compiler(env: &EnvMap) -> Option<PathBuf> {
+    let path_os = env.get("PATH").map(OsStr::new);
+    let cwd = env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+    if IS_WIN {
+        if let Ok(cl) = which::which_in("cl", path_os, &cwd) {
+            return Some(cl);
+        }
+    }
+    for c in ["clang++", "g++"] {
+        if let Ok(p) = which::which_in(c, path_os, &cwd) {
+            return Some(p);
+        }
+    }
+    None
+}
+
+pub fn is_msvc(cpp_cc: Option<&Path>) -> bool {
+    match cpp_cc.and_then(|p| p.file_name()).and_then(|s| s.to_str()) {
+        Some(name) => name.eq_ignore_ascii_case("cl") || name.eq_ignore_ascii_case("cl.exe"),
+        None => false,
+    }
+}
+
+pub fn detect_versions(
+    fero_bin: &str,
+    cpp_cc: Option<&Path>,
+    env: &EnvMap,
+) -> HashMap<String, String> {
+    let mut vers: HashMap<String, String> = HashMap::new();
+
+    let mut fv = first_line(fero_bin, &["--version"], env, false, true);
+    if fv.len() >= 4 && fv[..4].eq_ignore_ascii_case("fero") {
+        fv = format!("Fero{}", &fv[4..]);
+    }
+    vers.insert(
+        "fero".to_string(),
+        if fv.is_empty() {
+            "Fero (dev)".to_string()
+        } else {
+            fv
+        },
+    );
+
+    vers.insert(
+        "rust".to_string(),
+        first_line("rustc", &["--version"], env, false, false),
+    );
+    vers.insert(
+        "go".to_string(),
+        first_line("go", &["version"], env, false, false),
+    );
+
+    if is_msvc(cpp_cc) {
+        let cc_str = cpp_cc.unwrap().to_string_lossy().into_owned();
+        let v = first_line(cc_str.as_str(), &[], env, true, false);
+        vers.insert(
+            "cpp".to_string(),
+            if v.is_empty() {
+                "MSVC cl".to_string()
+            } else {
+                v
+            },
+        );
+    } else if let Some(cc) = cpp_cc {
+        let cc_str = cc.to_string_lossy().into_owned();
+        vers.insert(
+            "cpp".to_string(),
+            first_line(cc_str.as_str(), &["--version"], env, false, false),
+        );
+    }
+
+    let node_v = first_line("node", &["--version"], env, false, false);
+    vers.insert("node".to_string(), format!("Node.js {}", node_v));
+    vers.insert(
+        "java".to_string(),
+        first_line("java", &["-version"], env, true, false),
+    );
+
+    vers
+}
+
+/// Recursively copies directory `src` into `dst` (creating `dst` as needed).
+pub fn copy_dir_all(src: &Path, dst: &Path) -> Result<(), String> {
+    fs::create_dir_all(dst)
+        .map_err(|e| format!("Failed to create dir {}: {}", dst.display(), e))?;
+    let entries =
+        fs::read_dir(src).map_err(|e| format!("Failed to read dir {}: {}", src.display(), e))?;
+    for entry_res in entries {
+        let entry =
+            entry_res.map_err(|e| format!("Failed to read entry in {}: {}", src.display(), e))?;
+        let src_path = entry.path();
+        let dst_path = dst.join(entry.file_name());
+        let ft = entry
+            .file_type()
+            .map_err(|e| format!("Failed to stat {}: {}", src_path.display(), e))?;
+        if ft.is_dir() {
+            copy_dir_all(&src_path, &dst_path)?;
+        } else {
+            fs::copy(&src_path, &dst_path).map_err(|e| {
+                format!(
+                    "Failed to copy {} -> {}: {}",
+                    src_path.display(),
+                    dst_path.display(),
+                    e
+                )
+            })?;
+        }
+    }
+    Ok(())
+}

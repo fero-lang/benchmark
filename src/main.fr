@@ -1,0 +1,342 @@
+mod compiler;
+mod config;
+mod report;
+mod sys;
+
+use std::{
+    collections::HashSet,
+    fs,
+    io::{self, Write},
+    process,
+};
+
+use chrono::Utc;
+use cli::Parser;
+
+use crate::{
+    compiler::{compile_lang, detect_libraries, prepare_fero_std_cache, prepare_go_std_cache},
+    config::{BENCHMARKS, BenchDef, LANG_ORDER, WorkspacePaths, lang_flags, lang_label},
+    report::{
+        BenchEntry, BenchLangResult, LanguageMeta, Meta, OrderedMap, Report, compute_summary,
+        max_val, mean, median, min_val, round_n, stddev, write_results_and_manifest,
+    },
+    sys::{
+        EnvMap, detect_cpp_compiler, detect_machine, detect_versions, is_msvc, load_msvc_env,
+        run_timed,
+    },
+};
+
+#[derive(Parser, Debug)]
+#[command(name = "fero-benchmark", about = "Run Fero cross-language benchmarks")]
+struct Cli {
+    /// Path to fero binary
+    #[arg(long, env = "FERO_BIN", default_value = "fero")]
+    fero: String,
+
+    /// Optional FERO_STD path
+    #[arg(long = "fero-std", env = "FERO_STD", default_value = "")]
+    fero_std: String,
+
+    #[arg(long, default_value = "fero,rust,go,cpp,node,java", hide)]
+    langs: String,
+
+    #[arg(long, default_value = "", hide)]
+    benches: String,
+
+    #[arg(long, default_value = "5", hide)]
+    runs: usize,
+
+    #[arg(long = "no-save", hide)]
+    no_save: bool,
+}
+
+fn split_csv(s: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    for part in s.split(',') {
+        let trimmed = part.trim();
+        if !trimmed.is_empty() {
+            out.push(trimmed.to_string());
+        }
+    }
+    out
+}
+
+fn flush_stdout() {
+    let _ = io::stdout().flush();
+}
+
+fn run_cli() -> Result<(), String> {
+    let args = Cli::parse();
+    let paths = WorkspacePaths::resolve();
+
+    let langs = split_csv(args.langs.as_str());
+    let is_canonical = !args.no_save
+        && args.benches.is_empty()
+        && langs.len() == LANG_ORDER.len()
+        && langs
+            .iter()
+            .zip(LANG_ORDER.iter())
+            .all(|(a, b)| a.as_str() == *b)
+        && args.runs == 5;
+
+    let mut env = load_msvc_env(EnvMap::from_current());
+    if !args.fero_std.is_empty() {
+        env.set("FERO_STD".to_string(), args.fero_std.clone());
+    }
+
+    let want_benches: Option<HashSet<String>> = if args.benches.is_empty() {
+        None
+    } else {
+        let set: HashSet<String> = split_csv(args.benches.as_str()).into_iter().collect();
+        Some(set)
+    };
+    let selected: Vec<&BenchDef> = BENCHMARKS
+        .iter()
+        .filter(|b| match &want_benches {
+            Some(set) => set.contains(b.id),
+            None => true,
+        })
+        .collect();
+
+    let cpp_cc = detect_cpp_compiler(&env);
+    let msvc = is_msvc(cpp_cc.as_deref());
+    let versions = detect_versions(args.fero.as_str(), cpp_cc.as_deref(), &env);
+    let machine = detect_machine();
+
+    if paths.build_dir.exists() {
+        let _ = fs::remove_dir_all(&paths.build_dir);
+    }
+    fs::create_dir_all(&paths.build_dir)
+        .map_err(|e| format!("Failed to create {}: {}", paths.build_dir.display(), e))?;
+    let history_dir = paths.results_dir.join("history");
+    fs::create_dir_all(&history_dir)
+        .map_err(|e| format!("Failed to create {}: {}", history_dir.display(), e))?;
+
+    // Pre-warm stdlib-only caches for Fero and Go (matching Rust/C++/Java
+    // prebuilt stdlibs), while ensuring every benchmark source and
+    // third-party dependency compiles 100% cold.
+    let has_fero = langs.iter().any(|l| l == "fero");
+    let has_go = langs.iter().any(|l| l == "go");
+    let fero_std_cache = if has_fero {
+        Some(prepare_fero_std_cache(
+            args.fero.as_str(),
+            &paths.work_dir,
+            &env,
+        )?)
+    } else {
+        None
+    };
+    let go_std_cache = if has_go {
+        Some(prepare_go_std_cache(&paths.work_dir, &env)?)
+    } else {
+        None
+    };
+
+    let now_utc = Utc::now();
+    let meta_os = format!("{} ({})", machine.os, machine.arch);
+
+    let mut languages_meta: OrderedMap<LanguageMeta> = OrderedMap::new();
+    for l in langs.iter() {
+        languages_meta.insert(
+            l.clone(),
+            LanguageMeta {
+                label: lang_label(l.as_str()).to_string(),
+                version: versions.get(l).cloned().unwrap_or_default(),
+                flags: lang_flags(l.as_str(), cpp_cc.as_deref(), msvc),
+                libraries: Vec::new(),
+            },
+        );
+    }
+
+    let core_str = match machine.physical_cores {
+        Some(pc) => format!("{}C/{}T", pc, machine.logical_cores),
+        None => format!("{}T", machine.logical_cores),
+    };
+    let ram_str = match machine.ram_gb {
+        Some(gb) => format!("{} GB RAM", gb),
+        None => "unknown RAM".to_string(),
+    };
+    println!(
+        "Machine : {} ({}, {}) | {}",
+        machine.cpu, core_str, ram_str, meta_os
+    );
+    for l in langs.iter() {
+        let ver = languages_meta
+            .get(l.as_str())
+            .map(|m| m.version.as_str())
+            .unwrap_or("");
+        println!("  {:<7}: {}", lang_label(l.as_str()), ver);
+    }
+    println!();
+    flush_stdout();
+
+    let mut bench_results: Vec<BenchEntry> = Vec::new();
+    for b in selected.iter() {
+        let bid = b.id;
+        println!("=== {} ({}) [{}] ===", b.name, bid, b.category);
+        flush_stdout();
+
+        let mut entry = BenchEntry {
+            id: bid.to_string(),
+            name: b.name.to_string(),
+            category: b.category.to_string(),
+            description: b.desc.to_string(),
+            checksum: None,
+            results: OrderedMap::new(),
+        };
+        let mut expected_out: Option<String> = None;
+
+        for lang in langs.iter() {
+            let res: Result<BenchLangResult, String> = (|| {
+                let artifact = compile_lang(
+                    &paths.bench_dir,
+                    &paths.build_dir,
+                    bid,
+                    lang.as_str(),
+                    args.fero.as_str(),
+                    cpp_cc.as_deref(),
+                    &env,
+                    fero_std_cache.as_deref(),
+                    go_std_cache.as_deref(),
+                )?;
+
+                // 1 warmup run + checksum verification
+                let (_, _, warm_out) = run_timed(artifact.run_cmd.as_slice(), None, &env)?;
+                match &expected_out {
+                    None => {
+                        expected_out = Some(warm_out.clone());
+                        entry.checksum = Some(warm_out);
+                    }
+                    Some(exp) => {
+                        if &warm_out != exp {
+                            return Err(format!(
+                                "Checksum mismatch for {}/{}: got '{}', expected '{}'",
+                                bid, lang, warm_out, exp
+                            ));
+                        }
+                    }
+                }
+
+                let mut times: Vec<f64> = Vec::with_capacity(args.runs);
+                let mut rss_vals: Vec<f64> = Vec::with_capacity(args.runs);
+                for _ in 0..args.runs {
+                    let (ms, rss, out) = run_timed(artifact.run_cmd.as_slice(), None, &env)?;
+                    if let Some(exp) = &expected_out {
+                        if &out != exp {
+                            return Err(format!(
+                                "Run checksum mismatch for {}/{}: got '{}', expected '{}'",
+                                bid, lang, out, exp
+                            ));
+                        }
+                    }
+                    times.push(ms);
+                    if let Some(r) = rss {
+                        rss_vals.push(r);
+                    }
+                }
+
+                let med = median(times.as_slice());
+                let mn = mean(times.as_slice());
+                let sd = stddev(times.as_slice());
+                let peak_rss = if rss_vals.is_empty() {
+                    None
+                } else {
+                    Some(round_n(median(rss_vals.as_slice()), 2))
+                };
+                let runs_ms: Vec<f64> = times.iter().map(|x| round_n(*x, 2)).collect();
+
+                println!(
+                    "  {:<7}: {:8.2} ms (±{:5.2}) | RSS {:6.1} MB | compile {:6.0} ms | bin {:7.1} KB",
+                    lang_label(lang.as_str()),
+                    med,
+                    sd,
+                    peak_rss.unwrap_or(0.0),
+                    artifact.compile_ms,
+                    artifact.binary_kb
+                );
+                flush_stdout();
+
+                Ok(BenchLangResult::Ok {
+                    median_ms: round_n(med, 2),
+                    mean_ms: round_n(mn, 2),
+                    min_ms: round_n(min_val(times.as_slice()), 2),
+                    max_ms: round_n(max_val(times.as_slice()), 2),
+                    stddev_ms: round_n(sd, 2),
+                    runs_ms,
+                    peak_rss_mb: peak_rss,
+                    compile_ms: round_n(artifact.compile_ms, 1),
+                    binary_kb: round_n(artifact.binary_kb, 1),
+                })
+            })();
+
+            match res {
+                Ok(ok_res) => entry.results.insert(lang.clone(), ok_res),
+                Err(err_msg) => {
+                    println!("  {:<7}: ERROR: {}", lang_label(lang.as_str()), err_msg);
+                    flush_stdout();
+                    entry
+                        .results
+                        .insert(lang.clone(), BenchLangResult::Err { error: err_msg });
+                }
+            }
+        }
+
+        bench_results.push(entry);
+        println!();
+        flush_stdout();
+    }
+
+    // Record resolved third-party libraries (after builds have
+    // generated/updated lockfiles).
+    let detected_libs = detect_libraries(&paths.bench_dir, selected.as_slice(), cpp_cc.as_deref());
+    for l in langs.iter() {
+        if let Some(lm) = languages_meta.get_mut(l.as_str()) {
+            lm.libraries = detected_libs.get(l).cloned().unwrap_or_default();
+        }
+    }
+
+    let summary = compute_summary(langs.as_slice(), bench_results.as_slice());
+
+    let machine_cpu = machine.cpu.clone();
+    let machine_cores = machine.logical_cores;
+    let machine_ram_gb = machine.ram_gb;
+    let meta = Meta {
+        timestamp: now_utc.format("%Y-%m-%dT%H:%M:%SZ").to_string(),
+        machine,
+        os: meta_os,
+        cpu: machine_cpu,
+        cores: machine_cores,
+        ram_gb: machine_ram_gb,
+        runs: args.runs,
+        warmup: 1,
+        languages: languages_meta,
+    };
+
+    let report = Report {
+        schema_version: 1,
+        meta,
+        summary,
+        benchmarks: bench_results,
+    };
+
+    if !is_canonical {
+        println!("Non-canonical run (subset or custom run count): skipping results/ write.");
+        return Ok(());
+    }
+
+    let (latest_path, hist_path) =
+        write_results_and_manifest(&paths.results_dir, now_utc, &report)?;
+    println!(
+        "Wrote {} and {}",
+        latest_path.display(),
+        hist_path.display()
+    );
+    Ok(())
+}
+
+fn main() {
+    if let Err(e) = run_cli() {
+        eprintln!("Error: {}", e);
+        process::exit(1);
+    }
+}
