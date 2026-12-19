@@ -161,9 +161,9 @@ pub fn lang_flags(lang: &str, cpp_cc: Option<&Path>, is_msvc_cc: bool) -> String
                     .and_then(|s| s.to_str())
                     .unwrap_or("c++");
                 if IS_MACOS {
-                    format!("{} -O3 -std=c++20 + strip", name)
+                    format!("{} -O3 -std=c++20 -ffp-contract=off + strip", name)
                 } else {
-                    format!("{} -O3 -std=c++20 -s", name)
+                    format!("{} -O3 -std=c++20 -ffp-contract=off -s", name)
                 }
             }
         }

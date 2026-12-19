@@ -1,7 +1,16 @@
 #include <charconv>
 #include <cstdint>
+#include <cstdlib>
 #include <iostream>
 #include <string>
+#include <version>
+
+// Floating-point std::from_chars is missing from older libc++ (e.g. Apple
+// clang 17); fall back to strtod there. __cpp_lib_to_chars is only defined
+// when the library implements the full <charconv>, floats included.
+#if defined(__cpp_lib_to_chars) && __cpp_lib_to_chars >= 201611L
+#define FMT_PARSE_HAS_FP_FROM_CHARS 1
+#endif
 
 int main() {
     const int64_t n = 300000;
@@ -23,7 +32,12 @@ int main() {
         int64_t pi = 0;
         double pf = 0.0;
         std::from_chars(buf, r1.ptr - 1, pi);
+#ifdef FMT_PARSE_HAS_FP_FROM_CHARS
         std::from_chars(r1.ptr, r2.ptr, pf);
+#else
+        *r2.ptr = '\0';
+        pf = std::strtod(r1.ptr, nullptr);
+#endif
         sum_i += pi;
         int64_t scaled = pf >= 0.0 ? static_cast<int64_t>(pf * 100.0 + 0.5)
                                    : static_cast<int64_t>(pf * 100.0 - 0.5);

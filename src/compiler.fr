@@ -17,6 +17,34 @@ pub struct CompileArtifact {
     pub binary_kb: f64,
 }
 
+/// OpenSSL install prefix for the C++ `sha256_hash` build when its headers
+/// are not on the default include path: `$OPENSSL_DIR`, else Homebrew's
+/// `openssl@3` on macOS (the macOS SDK ships no OpenSSL headers).
+fn openssl_prefix(env: &EnvMap) -> Option<PathBuf> {
+    if let Some(dir) = env.get("OPENSSL_DIR") {
+        let p = PathBuf::from(dir);
+        if p.join("include").join("openssl").join("evp.h").is_file() {
+            return Some(p);
+        }
+    }
+    if !crate::config::IS_MACOS {
+        return None;
+    }
+    let candidates = [
+        "/opt/homebrew/opt/openssl@3",
+        "/usr/local/opt/openssl@3",
+        "/opt/homebrew/opt/openssl",
+        "/usr/local/opt/openssl",
+    ];
+    for c in candidates.iter() {
+        let p = PathBuf::from(*c);
+        if p.join("include").join("openssl").join("evp.h").is_file() {
+            return Some(p);
+        }
+    }
+    None
+}
+
 /// Builds a clean `FERO_CACHE` containing ONLY precompiled `std`
 /// (matching Rust/C++/Java prebuilt stdlib).
 pub fn prepare_fero_std_cache(
@@ -402,6 +430,7 @@ pub fn compile_lang(
                     let mut a = vec![
                         "-O3".to_string(),
                         "-std=c++20".to_string(),
+                        "-ffp-contract=off".to_string(),
                         "-pthread".to_string(),
                         src.to_string_lossy().into_owned(),
                     ];
@@ -418,6 +447,7 @@ pub fn compile_lang(
                     let mut a = vec![
                         "-O3".to_string(),
                         "-std=c++20".to_string(),
+                        "-ffp-contract=off".to_string(),
                         "-pthread".to_string(),
                     ];
                     if !crate::config::IS_MACOS {
@@ -429,6 +459,10 @@ pub fn compile_lang(
                     a
                 };
                 if bench_id == "sha256_hash" {
+                    if let Some(prefix) = openssl_prefix(env) {
+                        args.push(format!("-I{}", prefix.join("include").display()));
+                        args.push(format!("-L{}", prefix.join("lib").display()));
+                    }
                     args.push("-lcrypto".to_string());
                 }
                 let rc = run_output(cc_str.as_str(), args.as_slice(), None, env)?;
