@@ -1,11 +1,7 @@
 {
   "latest": "latest.json",
   "history": [
-    "history/20261219-053956.json",
-    "history/20261219-011656.json",
-    "history/20261218-235837.json",
-    "history/20261218-222713.json",
-    "history/20261218-135642.json"
+    "history/20261219-053956.json"
   ],
   "runs": [
     {
@@ -15,46 +11,6 @@
       "platform": "Windows 11 Home (Build 26320) (x86_64)",
       "os": "Windows 11 Home (Build 26320) (x86_64)",
       "arch": "x86_64",
-      "cpu": "12th Gen Intel(R) Core(TM) i9-12900K",
-      "runs": 5
-    },
-    {
-      "file": "history/20261219-011656.json",
-      "timestamp": "2026-12-19T01:16:56Z",
-      "fero_version": "Fero 0.6.0",
-      "platform": "Windows 11 (Build 26320) (AMD64)",
-      "os": "Windows 11 (Build 26320) (AMD64)",
-      "arch": "AMD64",
-      "cpu": "12th Gen Intel(R) Core(TM) i9-12900K",
-      "runs": 5
-    },
-    {
-      "file": "history/20261218-235837.json",
-      "timestamp": "2026-12-18T23:58:37Z",
-      "fero_version": "Fero 0.5.0",
-      "platform": "Windows 11 (Build 26320) (AMD64)",
-      "os": "Windows 11 (Build 26320) (AMD64)",
-      "arch": "AMD64",
-      "cpu": "12th Gen Intel(R) Core(TM) i9-12900K",
-      "runs": 5
-    },
-    {
-      "file": "history/20261218-222713.json",
-      "timestamp": "2026-12-18T22:27:13Z",
-      "fero_version": "Fero 0.5.0",
-      "platform": "Windows 11 (Build 26320) (AMD64)",
-      "os": "Windows 11 (Build 26320) (AMD64)",
-      "arch": "AMD64",
-      "cpu": "12th Gen Intel(R) Core(TM) i9-12900K",
-      "runs": 5
-    },
-    {
-      "file": "history/20261218-135642.json",
-      "timestamp": "2026-12-18T13:56:42Z",
-      "fero_version": "Fero 0.4.0",
-      "platform": "Windows 11 (Build 26320) (AMD64)",
-      "os": "Windows 11 (Build 26320) (AMD64)",
-      "arch": "AMD64",
       "cpu": "12th Gen Intel(R) Core(TM) i9-12900K",
       "runs": 5
     }
