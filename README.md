@@ -1,6 +1,6 @@
 # Fero Benchmarks
 
-Cross-language performance benchmark suite comparing **Fero**, **Rust**, **Go**, **C++**, **Node.js**, and **Java** across CPU-bound, memory/data-structure, concurrency, and I/O-intensive workloads.
+Cross-language performance benchmark suite comparing **Fero**, **Rust**, **Go**, **C++**, **Node.js**, and **Java** across CPU-bound, standard-library, memory/data-structure, concurrency, and I/O-intensive workloads.
 
 Interactive benchmark report (powered directly by `results/latest.json`):
 **https://fero-lang.github.io/benchmark/**
@@ -13,19 +13,26 @@ Interactive benchmark report (powered directly by `results/latest.json`):
 - **`mandelbrot`** — Mandelbrot set (`2000×2000`, `max_iter = 100`): floating-point inner loops.
 - **`nbody`** — 5-body gravitational N-body simulation (`5,000,000` steps): FP arithmetic & `sqrt`.
 - **`matmul`** — Dense `512×512` `f64` matrix multiplication: nested loops & cache locality.
+- **`str_words`** — Split, lowercase, and count word frequencies across deterministic UTF-8 text (`HashMap<String, usize>`).
+- **`fmt_parse`** — Format `300,000` integers & floating-point numbers to text and parse them back.
+- **`heap_dijkstra`** — Single-source shortest paths on a `50,000`-node, `250,000`-edge sparse graph using a priority queue.
+- **`sha256_hash`** — SHA-256 digest over `128 MiB` of deterministic data.
+- **`regex_match`** — Compile and match structured regular expressions with capture groups across `30,000` log lines.
 
 ### Memory & Data Structures
-- **`binary_trees`** — Allocate, check, and free binary trees up to depth `18`: allocator / GC throughput.
-- **`sort_vec`** — Generate and sort `2,000,000` pseudo-random `u64` integers.
-- **`hashmap_ops`** — `1,000,000` HashMap inserts, `1,000,000` lookups, and `500,000` deletes.
+- **`binary_trees`** — Allocate, traverse, and free/GC binary trees up to depth `17`.
+- **`sort_vec`** — Generate and sort `2,000,000` deterministic 31-bit integers.
+- **`sort_strings`** — Generate and sort `300,000` heap-allocated strings.
+- **`hashmap_ops`** — `500,000` inserts, `500,000` lookups, `250,000` deletes, and `500,000` lookups.
+- **`alloc_churn`** — Steady `~16 MiB` live working set with `200,000` variable-size buffer allocations and drops (RAII vs GC memory behavior).
 
 ### Concurrency
-- **`par_primes`** — Multi-threaded segmented prime counting up to `100,000,000` across all CPU cores.
+- **`par_primes`** — 8-thread prime counting up to `20,000,000`.
 
 ### I/O Intensive
-- **`file_io`** — Sequential write, read, and FNV-1a checksum of a `256 MiB` file in `64 KiB` chunks.
-- **`tcp_echo`** — `20,000` loopback TCP echo round-trips (`64 B` payload).
-- **`http_bench`** — `10,000` concurrent loopback HTTP/1.1 requests across `16` worker connections.
+- **`file_io`** — Sequential write, read, and FNV-1a checksum of a `128 MiB` file in `64 KiB` chunks.
+- **`tcp_echo`** — `20,000` loopback TCP echo round-trips (`64 B` payload, `TCP_NODELAY`, async runtimes).
+- **`http_bench`** — `8` concurrent workers × `500` HTTP/1.1 Keep-Alive `GET /ping` requests (`4,000` total, async runtimes).
 
 ## Running Locally
 
@@ -33,13 +40,13 @@ Interactive benchmark report (powered directly by `results/latest.json`):
 python run.py
 ```
 
-Options:
-- `--fero /path/to/fero` — Path to the `fero` compiler binary (default `fero`)
-- `--langs fero,rust,go,cpp,node,java` — Subset of languages to run
-- `--benches fib_rec,primes_sieve,...` — Subset of benchmarks to run
-- `--runs 5` — Number of timed runs per benchmark (default `5`, after `1` warmup run)
+The runner always executes the fixed canonical suite (all 6 languages, all 19 scenarios, `1` warmup + `5` timed runs with deterministic checksum verification and Peak RSS measurement) and writes results to `results/latest.json` and `results/history/`. Commit and push to `main` to automatically update the GitHub Pages dashboard.
 
-Results are written to `results/latest.json` (and archived under `results/history/`). Commit and push to `main` to automatically update the GitHub Pages dashboard.
+To point to a specific `fero` binary instead of `fero` on `PATH`:
+
+```bash
+python run.py --fero /path/to/fero
+```
 
 ## License
 

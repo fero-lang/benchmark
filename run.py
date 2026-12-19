@@ -25,18 +25,25 @@ RESULTS_DIR = os.path.join(ROOT, "results")
 BUILD_DIR = os.path.join(ROOT, ".work", "build")
 
 BENCHMARKS = [
-    {"id": "fib_rec",      "name": "Fibonacci (Recursive)",  "category": "cpu",         "desc": "Recursive fib(42): call overhead and stack frames"},
-    {"id": "primes_sieve", "name": "Primes Sieve (50M)",     "category": "cpu",         "desc": "Sieve of Eratosthenes up to 50,000,000"},
-    {"id": "mandelbrot",   "name": "Mandelbrot (2000×2000)", "category": "cpu",         "desc": "2000×2000 Mandelbrot set, max_iter=100 (f64)"},
-    {"id": "nbody",        "name": "N-Body (5M steps)",      "category": "cpu",         "desc": "5-body solar system gravitational simulation (f64 + sqrt)"},
-    {"id": "matmul",       "name": "Matrix Multiply (512²)", "category": "cpu",         "desc": "Dense 512×512 f64 matrix multiplication (ikj cache order)"},
-    {"id": "binary_trees", "name": "Binary Trees (Depth 17)","category": "memory",      "desc": "Allocate, traverse, and drop/GC binary trees up to depth 17"},
-    {"id": "sort_vec",     "name": "Sort 2M Integers",       "category": "memory",      "desc": "Generate and sort 2,000,000 deterministic 31-bit integers"},
-    {"id": "hashmap_ops",  "name": "HashMap (500k Ops)",     "category": "memory",      "desc": "500k inserts, 500k lookups, 250k deletes, 500k lookups"},
-    {"id": "par_primes",   "name": "Parallel Primes (20M)",  "category": "concurrency", "desc": "8-thread prime counting up to 20,000,000"},
-    {"id": "file_io",      "name": "Sequential File I/O",    "category": "io",          "desc": "Write & read 128 MiB in 64 KiB chunks with FNV-1a checksum"},
-    {"id": "tcp_echo",     "name": "TCP Echo (20k RTT)",     "category": "io",          "desc": "20,000 loopback TCP 64-byte echo round-trips (TCP_NODELAY; async runtime: Fero/Tokio/Go/Node/Java VT)"},
-    {"id": "http_bench",   "name": "HTTP/1.1 Keep-Alive",    "category": "io",          "desc": "8 concurrent workers × 500 HTTP/1.1 GET /ping requests (4,000 total; async runtime: Fero/Tokio/Go/Node/Java VT)"},
+    {"id": "fib_rec",       "name": "Fibonacci (Recursive)",    "category": "cpu",         "desc": "Recursive fib(42): call overhead and stack frames"},
+    {"id": "primes_sieve",  "name": "Primes Sieve (50M)",       "category": "cpu",         "desc": "Sieve of Eratosthenes up to 50,000,000"},
+    {"id": "mandelbrot",    "name": "Mandelbrot (2000×2000)",   "category": "cpu",         "desc": "2000×2000 Mandelbrot set, max_iter=100 (f64)"},
+    {"id": "nbody",         "name": "N-Body (5M steps)",        "category": "cpu",         "desc": "5-body solar system gravitational simulation (f64 + sqrt)"},
+    {"id": "matmul",        "name": "Matrix Multiply (512²)",   "category": "cpu",         "desc": "Dense 512×512 f64 matrix multiplication (ikj cache order)"},
+    {"id": "str_words",     "name": "UTF-8 Word Frequency",     "category": "cpu",         "desc": "Split, lowercase, and count word frequencies across deterministic UTF-8 text"},
+    {"id": "fmt_parse",     "name": "Number Format & Parse",    "category": "cpu",         "desc": "Format 300k integers & floats to text and parse them back"},
+    {"id": "heap_dijkstra", "name": "Dijkstra Shortest Path",   "category": "cpu",         "desc": "Single-source shortest paths on a 50k-node, 250k-edge graph using a priority queue"},
+    {"id": "sha256_hash",   "name": "SHA-256 (128 MiB)",        "category": "cpu",         "desc": "SHA-256 digest over 128 MiB of deterministic data"},
+    {"id": "regex_match",   "name": "Regex Log Scan",           "category": "cpu",         "desc": "Compile and match structured regex patterns across a deterministic log corpus"},
+    {"id": "binary_trees",  "name": "Binary Trees (Depth 17)",  "category": "memory",      "desc": "Allocate, traverse, and drop/GC binary trees up to depth 17"},
+    {"id": "sort_vec",      "name": "Sort 2M Integers",         "category": "memory",      "desc": "Generate and sort 2,000,000 deterministic 31-bit integers"},
+    {"id": "sort_strings",  "name": "Sort 300k Strings",        "category": "memory",      "desc": "Generate and sort 300,000 heap-allocated strings"},
+    {"id": "hashmap_ops",   "name": "HashMap (500k Ops)",       "category": "memory",      "desc": "500k inserts, 500k lookups, 250k deletes, 500k lookups"},
+    {"id": "alloc_churn",   "name": "Allocation Churn",         "category": "memory",      "desc": "Steady live working set with 200k variable-size buffer allocations and drops"},
+    {"id": "par_primes",    "name": "Parallel Primes (20M)",    "category": "concurrency", "desc": "8-thread prime counting up to 20,000,000"},
+    {"id": "file_io",       "name": "Sequential File I/O",      "category": "io",          "desc": "Write & read 128 MiB in 64 KiB chunks with FNV-1a checksum"},
+    {"id": "tcp_echo",      "name": "TCP Echo (20k RTT)",       "category": "io",          "desc": "20,000 loopback TCP 64-byte echo round-trips (TCP_NODELAY; async runtime: Fero/Tokio/Go/Node/Java VT)"},
+    {"id": "http_bench",    "name": "HTTP/1.1 Keep-Alive",      "category": "io",          "desc": "8 concurrent workers × 500 HTTP/1.1 GET /ping requests (4,000 total; async runtime: Fero/Tokio/Go/Node/Java VT)"},
 ]
 
 LANG_ORDER = ["fero", "rust", "go", "cpp", "node", "java"]
@@ -74,10 +81,10 @@ if IS_WIN:
 def run_timed(cmd, cwd=None, env=None):
     t0 = time.perf_counter()
     p = subprocess.Popen(cmd, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-    stdout, stderr = p.communicate()
-    elapsed_ms = (time.perf_counter() - t0) * 1000.0
     rss_mb = None
     if IS_WIN:
+        stdout, stderr = p.communicate()
+        elapsed_ms = (time.perf_counter() - t0) * 1000.0
         try:
             pmc = PROCESS_MEMORY_COUNTERS()
             pmc.cb = ctypes.sizeof(pmc)
@@ -85,8 +92,18 @@ def run_timed(cmd, cwd=None, env=None):
                 rss_mb = pmc.PeakWorkingSetSize / (1024.0 * 1024.0)
         except Exception:
             pass
-    if p.returncode != 0:
-        raise RuntimeError(f"Run failed ({p.returncode}): {' '.join(cmd)}\n{stderr.decode('utf-8', 'replace')}")
+        rc = p.returncode
+    else:
+        stdout = p.stdout.read() if p.stdout else b""
+        stderr = p.stderr.read() if p.stderr else b""
+        _, status, ru = os.wait4(p.pid, 0)
+        elapsed_ms = (time.perf_counter() - t0) * 1000.0
+        p.returncode = os.waitstatus_to_exitcode(status)
+        rc = p.returncode
+        if ru.ru_maxrss > 0:
+            rss_mb = ru.ru_maxrss / (1024.0 * 1024.0) if platform.system() == "Darwin" else ru.ru_maxrss / 1024.0
+    if rc != 0:
+        raise RuntimeError(f"Run failed ({rc}): {' '.join(cmd)}\n{stderr.decode('utf-8', 'replace')}")
     return elapsed_ms, rss_mb, stdout.decode("utf-8", "replace").strip()
 
 def load_msvc_env(base_env):
@@ -252,9 +269,13 @@ def compile_lang(bench_id, lang, fero_bin, cpp_cc, env):
     t0 = time.perf_counter()
 
     if lang == "fero":
-        src = os.path.join(src_dir, "main.fr")
+        fero_toml = os.path.join(src_dir, "fero.toml")
         out_bin = os.path.join(out_dir, f"bench{EXE}")
-        r = subprocess.run([fero_bin, "build", "-o", out_bin, src], env=env, capture_output=True, text=True)
+        if os.path.isfile(fero_toml):
+            r = subprocess.run([fero_bin, "build", "-o", out_bin], cwd=src_dir, env=env, capture_output=True, text=True)
+        else:
+            src = os.path.join(src_dir, "main.fr")
+            r = subprocess.run([fero_bin, "build", "-o", out_bin, src], cwd=src_dir, env=env, capture_output=True, text=True)
         if r.returncode != 0:
             raise RuntimeError(f"fero build failed ({bench_id}):\n{r.stdout}\n{r.stderr}")
         compile_ms = (time.perf_counter() - t0) * 1000.0
@@ -301,6 +322,8 @@ def compile_lang(bench_id, lang, fero_bin, cpp_cc, env):
             r = subprocess.run(cmd, env=env, capture_output=True, text=True)
         else:
             cmd = [cpp_cc, "-O3", "-std=c++20", "-pthread", "-o", out_bin, src]
+            if bench_id == "sha256_hash":
+                cmd.append("-lcrypto")
             r = subprocess.run(cmd, env=env, capture_output=True, text=True)
         if r.returncode != 0:
             raise RuntimeError(f"C++ compile failed ({bench_id}):\n{r.stdout}\n{r.stderr}")
@@ -330,11 +353,18 @@ def main():
     ap = argparse.ArgumentParser(description="Run Fero cross-language benchmarks")
     ap.add_argument("--fero", default=os.environ.get("FERO_BIN", "fero"), help="Path to fero binary")
     ap.add_argument("--fero-std", default=os.environ.get("FERO_STD", ""), help="Optional FERO_STD path")
-    ap.add_argument("--langs", default=",".join(LANG_ORDER), help="Comma-separated languages")
-    ap.add_argument("--benches", default="", help="Comma-separated benchmark IDs (default: all)")
-    ap.add_argument("--runs", type=int, default=5, help="Timed runs per benchmark (after 1 warmup)")
-    ap.add_argument("--flags", default="", help="Extra note about build flags")
+    ap.add_argument("--langs", default=",".join(LANG_ORDER), help=argparse.SUPPRESS)
+    ap.add_argument("--benches", default="", help=argparse.SUPPRESS)
+    ap.add_argument("--runs", type=int, default=5, help=argparse.SUPPRESS)
+    ap.add_argument("--no-save", action="store_true", help=argparse.SUPPRESS)
     args = ap.parse_args()
+
+    is_canonical = (
+        not args.no_save
+        and not args.benches
+        and [l.strip() for l in args.langs.split(",") if l.strip()] == LANG_ORDER
+        and args.runs == 5
+    )
 
     env = load_msvc_env(os.environ.copy())
     if args.fero_std:
@@ -470,6 +500,10 @@ def main():
         "summary": summary,
         "benchmarks": bench_results,
     }
+
+    if not is_canonical:
+        print("Non-canonical run (subset or custom run count): skipping results/ write.")
+        return
 
     latest_path = os.path.join(RESULTS_DIR, "latest.json")
     hist_name = now_utc.strftime("%Y%m%d-%H%M%S") + ".json"

@@ -63,14 +63,21 @@
     return r[metric] ?? null;
   }
 
-  function ratioBadge(otherMs, feroMs, isFero) {
+  function ratioBadge(otherVal, feroVal, isFero, metric) {
     if (isFero) return `<span class="ratio-badge ratio-base">1.00×</span>`;
-    if (!otherMs || !feroMs) return "";
-    const ratio = otherMs / feroMs;
+    if (!otherVal || !feroVal) return "";
+    const ratio = otherVal / feroVal;
+    const isMem = metric === "peak_rss_mb";
     if (ratio >= 1.0) {
-      return `<span class="ratio-badge ratio-win" title="Fero is ${ratio.toFixed(2)}× faster">${ratio.toFixed(2)}×</span>`;
+      const tip = isMem
+        ? `Uses ${ratio.toFixed(2)}× more memory than Fero`
+        : `Fero is ${ratio.toFixed(2)}× faster`;
+      return `<span class="ratio-badge ratio-win" title="${tip}">${ratio.toFixed(2)}×</span>`;
     }
-    return `<span class="ratio-badge ratio-lose" title="Fero is ${(1 / ratio).toFixed(2)}× slower">${ratio.toFixed(2)}×</span>`;
+    const tip = isMem
+      ? `Uses ${(1 / ratio).toFixed(2)}× less memory than Fero`
+      : `Fero is ${(1 / ratio).toFixed(2)}× slower`;
+    return `<span class="ratio-badge ratio-lose" title="${tip}">${ratio.toFixed(2)}×</span>`;
   }
 
   function renderEnv(meta) {
@@ -194,12 +201,14 @@
     el.innerHTML = list.map((b) => {
       const values = langs.map((l) => metricOf(b, l, activeMetric)).filter((v) => v !== null && v > 0);
       const maxVal = values.length ? Math.max(...values) : 1;
-      const feroMs = b.results.fero?.median_ms;
+      const feroBase = metricOf(b, "fero", activeMetric);
       const rows = langs.map((l) => {
         const v = metricOf(b, l, activeMetric);
         const isFero = l === "fero";
         const pct = scalePct(v, maxVal);
-        const badge = activeMetric === "median_ms" ? ratioBadge(v, feroMs, isFero) : "";
+        const badge = (activeMetric === "median_ms" || activeMetric === "peak_rss_mb")
+          ? ratioBadge(v, feroBase, isFero, activeMetric)
+          : "";
         return `
           <div class="bar-row">
             <div class="bar-label ${isFero ? "is-fero" : ""}">${escapeHtml(meta.languages[l].label)}</div>
@@ -253,6 +262,12 @@
         if (activeMetric === "median_ms") {
           const ratioStr = l === "fero" ? "1.00×" : (feroMs ? `${(r.median_ms / feroMs).toFixed(2)}×` : "");
           sub = `<span class="sub-num">±${r.stddev_ms.toFixed(1)} · ${ratioStr}</span>`;
+        } else if (activeMetric === "peak_rss_mb") {
+          const feroMem = b.results.fero?.peak_rss_mb;
+          if (v && feroMem) {
+            const ratioStr = l === "fero" ? "1.00×" : `${(v / feroMem).toFixed(2)}×`;
+            sub = `<span class="sub-num">${ratioStr}</span>`;
+          }
         }
         return `<td class="${cls}">${fmtVal(activeMetric, v)}${sub}</td>`;
       }).join("");

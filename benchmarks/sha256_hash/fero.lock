@@ -1,0 +1,37 @@
+# Resolved dependencies (written by fero: keep it with the code;
+# fero update resolves them again).
+
+[[registry]]
+name = "base64"
+req = "0.1.0"
+version = "0.1.0"
+archive = "https://github.com/fero-lang/registry/releases/download/base64-0.1.0/base64-0.1.0.zip"
+sha256 = "f39a377ba08787b488fb27c8898afbf9be0d087f51eaa7a60e273aa384852f4b"
+
+[[registry]]
+name = "crypto"
+req = "0.1.0"
+version = "0.1.0"
+archive = "https://github.com/fero-lang/registry/releases/download/crypto-0.1.0/crypto-0.1.0.zip"
+sha256 = "d1e67079158b77610c6cfe70a8564efc22c16cebe22e824eac6b1d5eb01bb9c6"
+
+[[registry]]
+name = "hex"
+req = "0.1.0"
+version = "0.1.0"
+archive = "https://github.com/fero-lang/registry/releases/download/hex-0.1.0/hex-0.1.0.zip"
+sha256 = "dac9b833b3cda9349f049bc998e0aed2a7426e6fea6056b602ae078ec05fef9c"
+
+[[registry]]
+name = "pem"
+req = "0.1.0"
+version = "0.1.0"
+archive = "https://github.com/fero-lang/registry/releases/download/pem-0.1.0/pem-0.1.0.zip"
+sha256 = "c7da6457dba9c13e4ea9b22f8cdafc5e15e36a652aee7d3f6380cb7500a2c76d"
+
+[[registry]]
+name = "rand"
+req = "0.1.0"
+version = "0.1.0"
+archive = "https://github.com/fero-lang/registry/releases/download/rand-0.1.0/rand-0.1.0.zip"
+sha256 = "b0d846158d1cf20796a98665490f8bcfd8f927bb916a9fc8f86bd3dbcfe6864b"
