@@ -192,6 +192,10 @@ a:hover { text-decoration: underline; }
 .filter-grow select {
   min-width: 240px;
 }
+#run-selector.is-latest,
+#run-selector option.latest-run {
+  font-weight: 700;
+}
 .history-count {
   margin-left: auto;
   color: var(--muted);

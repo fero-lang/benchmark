@@ -360,12 +360,17 @@
     function fmtVersion(v) {
       return String(v || "").replace(/^fero\b/i, "Fero");
     }
-    function fmtRunLabel(r) {
+    function fmtRunLabel(r, isLatest) {
       const dt = r.timestamp ? new Date(r.timestamp).toLocaleString() : r.file.replace("history/", "").replace(".json", "");
       const parts = [dt];
       if (r.fero_version) parts.push(fmtVersion(r.fero_version));
       if (r.platform) parts.push(r.platform);
-      return parts.join(" · ");
+      return parts.join(" · ") + (isLatest ? " (latest)" : "");
+    }
+
+    function syncLatestSelectStyle() {
+      const latestFile = allRuns.length > 0 ? allRuns[0].file : "";
+      runSel.classList.toggle("is-latest", Boolean(latestFile && runSel.value === latestFile));
     }
 
     function applyRunFilters(autoLoad) {
@@ -377,12 +382,17 @@
       );
       if (!filtered.length) {
         runSel.innerHTML = `<option value="">No matching runs</option>`;
+        runSel.classList.remove("is-latest");
         countEl.textContent = `0 / ${allRuns.length} snapshots`;
         return;
       }
-      runSel.innerHTML = filtered.map((r) =>
-        `<option value="${escapeHtml(r.file)}">${escapeHtml(fmtRunLabel(r))}</option>`
-      ).join("");
+      const latestFile = allRuns.length > 0 ? allRuns[0].file : "";
+      runSel.innerHTML = filtered.map((r) => {
+        const isLatest = r.file === latestFile;
+        const attrs = isLatest ? ` class="latest-run" style="font-weight:700"` : "";
+        return `<option value="${escapeHtml(r.file)}"${attrs}>${escapeHtml(fmtRunLabel(r, isLatest))}</option>`;
+      }).join("");
+      syncLatestSelectStyle();
       countEl.textContent = `${filtered.length} / ${allRuns.length} snapshot${allRuns.length === 1 ? "" : "s"}`;
       if (autoLoad) {
         loadReport(filtered[0].file).catch((e) => {
@@ -411,6 +421,7 @@
           verSel.addEventListener("change", () => applyRunFilters(true));
           platSel.addEventListener("change", () => applyRunFilters(true));
           runSel.addEventListener("change", () => {
+            syncLatestSelectStyle();
             if (runSel.value) loadReport(runSel.value);
           });
           histBar.hidden = false;
