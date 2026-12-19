@@ -34,6 +34,7 @@ BENCHMARKS = [
     {"id": "fmt_parse",     "name": "Number Format & Parse",    "category": "cpu",         "desc": "Format 300k integers & floats to text and parse them back"},
     {"id": "heap_dijkstra", "name": "Dijkstra Shortest Path",   "category": "cpu",         "desc": "Single-source shortest paths on a 50k-node, 250k-edge graph using a priority queue"},
     {"id": "sha256_hash",   "name": "SHA-256 (128 MiB)",        "category": "cpu",         "desc": "SHA-256 digest over 128 MiB of deterministic data"},
+    {"id": "compress_zlib", "name": "Zlib Compress (8 MiB)",    "category": "cpu",         "desc": "Zlib (RFC 1950) default-level compress and decompress of an 8 MiB structured payload"},
     {"id": "regex_match",   "name": "Regex Log Scan",           "category": "cpu",         "desc": "Compile and match structured regex patterns across a deterministic log corpus"},
     {"id": "binary_trees",  "name": "Binary Trees (Depth 17)",  "category": "memory",      "desc": "Allocate, traverse, and drop/GC binary trees up to depth 17"},
     {"id": "sort_vec",      "name": "Sort 2M Integers",         "category": "memory",      "desc": "Generate and sort 2,000,000 deterministic 31-bit integers"},
@@ -262,20 +263,105 @@ def detect_versions(fero_bin, cpp_cc, env):
     vers["java"] = first_line(["java", "-version"], env=env, prefer_stderr=True)
     return vers
 
-def compile_lang(bench_id, lang, fero_bin, cpp_cc, env):
+def prepare_fero_std_cache(fero_bin, env):
+    """Build a clean FERO_CACHE containing ONLY precompiled `std` (matching Rust/C++/Java prebuilt stdlib)."""
+    base = os.path.join(ROOT, ".work", "fero-std-cache")
+    if os.path.exists(base):
+        shutil.rmtree(base, ignore_errors=True)
+    os.makedirs(base, exist_ok=True)
+    probe_dir = os.path.join(ROOT, ".work", "fero-probe")
+    os.makedirs(probe_dir, exist_ok=True)
+    probe_src = os.path.join(probe_dir, "main.fr")
+    probe_out = os.path.join(probe_dir, f"probe{EXE}")
+    with open(probe_src, "w", encoding="utf-8", newline="\n") as f:
+        f.write("fn main() {}\n")
+    e = env.copy()
+    e["FERO_CACHE"] = base
+    r = subprocess.run([fero_bin, "build", "-o", probe_out, probe_src], cwd=probe_dir, env=e, capture_output=True, text=True)
+    if r.returncode != 0:
+        raise RuntimeError(f"fero std warmup failed:\n{r.stdout}\n{r.stderr}")
+    # Keep only precompiled std library artifacts (.lib/.feroh); remove program output cache entries.
+    for name in os.listdir(base):
+        p = os.path.join(base, name)
+        if os.path.isfile(p) and not (name.endswith(".lib") or name.endswith(".feroh")):
+            os.remove(p)
+        elif os.path.isdir(p):
+            shutil.rmtree(p, ignore_errors=True)
+    shutil.rmtree(probe_dir, ignore_errors=True)
+    return base
+
+
+def prepare_go_std_cache(env):
+    """Build a clean GOCACHE containing ONLY precompiled Go stdlib packages used by the suite."""
+    base = os.path.join(ROOT, ".work", "go-std-cache")
+    if os.path.exists(base):
+        shutil.rmtree(base, ignore_errors=True)
+    os.makedirs(base, exist_ok=True)
+    probe_dir = os.path.join(ROOT, ".work", "go-probe")
+    os.makedirs(probe_dir, exist_ok=True)
+    probe_src = os.path.join(probe_dir, "main.go")
+    probe_out = os.path.join(probe_dir, f"probe{EXE}")
+    with open(probe_src, "w", encoding="utf-8", newline="\n") as f:
+        f.write(
+            'package main\n'
+            'import (\n'
+            '\t_ "bufio"\n\t_ "bytes"\n\t_ "container/heap"\n\t_ "crypto/sha256"\n'
+            '\t_ "encoding/binary"\n\t_ "encoding/hex"\n\t_ "fmt"\n\t_ "io"\n'
+            '\t_ "math"\n\t_ "net"\n\t_ "net/http"\n\t_ "os"\n\t_ "regexp"\n'
+            '\t_ "runtime"\n\t_ "sort"\n\t_ "strconv"\n\t_ "strings"\n\t_ "sync"\n'
+            '\t_ "sync/atomic"\n\t_ "time"\n'
+            ')\n'
+            'func main() {}\n'
+        )
+    e = env.copy()
+    e["GOCACHE"] = base
+    r = subprocess.run(["go", "build", "-o", probe_out, probe_src], cwd=probe_dir, env=e, capture_output=True, text=True)
+    if r.returncode != 0:
+        raise RuntimeError(f"go std warmup failed:\n{r.stdout}\n{r.stderr}")
+    shutil.rmtree(probe_dir, ignore_errors=True)
+    return base
+
+
+def compile_lang(bench_id, lang, fero_bin, cpp_cc, env, fero_std_cache=None, go_std_cache=None):
     src_dir = os.path.join(BENCH_DIR, bench_id)
     out_dir = os.path.join(BUILD_DIR, bench_id, lang)
+    if os.path.exists(out_dir):
+        shutil.rmtree(out_dir, ignore_errors=True)
     os.makedirs(out_dir, exist_ok=True)
-    t0 = time.perf_counter()
 
     if lang == "fero":
         fero_toml = os.path.join(src_dir, "fero.toml")
         out_bin = os.path.join(out_dir, f"bench{EXE}")
+        # If this benchmark uses external registry crates, prefetch sources into FERO_PKG
+        # outside compile timing using a throwaway cache (mirrors `cargo fetch` for Rust).
         if os.path.isfile(fero_toml):
-            r = subprocess.run([fero_bin, "build", "-o", out_bin], cwd=src_dir, env=env, capture_output=True, text=True)
+            prefetch_cache = os.path.join(out_dir, "fero-prefetch-cache")
+            prefetch_bin = os.path.join(out_dir, f"prefetch{EXE}")
+            if fero_std_cache and os.path.isdir(fero_std_cache):
+                shutil.copytree(fero_std_cache, prefetch_cache)
+            else:
+                os.makedirs(prefetch_cache, exist_ok=True)
+            ep = env.copy()
+            ep["FERO_CACHE"] = prefetch_cache
+            subprocess.run([fero_bin, "build", "-o", prefetch_bin], cwd=src_dir, env=ep, capture_output=True, text=True)
+            shutil.rmtree(prefetch_cache, ignore_errors=True)
+            if os.path.exists(prefetch_bin):
+                os.remove(prefetch_bin)
+
+        # Fresh per-benchmark FERO_CACHE with only precompiled std (zero user/third-party crate cache).
+        bench_cache = os.path.join(out_dir, "fero-cache")
+        if fero_std_cache and os.path.isdir(fero_std_cache):
+            shutil.copytree(fero_std_cache, bench_cache)
+        else:
+            os.makedirs(bench_cache, exist_ok=True)
+        e = env.copy()
+        e["FERO_CACHE"] = bench_cache
+        t0 = time.perf_counter()
+        if os.path.isfile(fero_toml):
+            r = subprocess.run([fero_bin, "build", "-o", out_bin], cwd=src_dir, env=e, capture_output=True, text=True)
         else:
             src = os.path.join(src_dir, "main.fr")
-            r = subprocess.run([fero_bin, "build", "-o", out_bin, src], cwd=src_dir, env=env, capture_output=True, text=True)
+            r = subprocess.run([fero_bin, "build", "-o", out_bin, src], cwd=src_dir, env=e, capture_output=True, text=True)
         if r.returncode != 0:
             raise RuntimeError(f"fero build failed ({bench_id}):\n{r.stdout}\n{r.stderr}")
         compile_ms = (time.perf_counter() - t0) * 1000.0
@@ -286,28 +372,44 @@ def compile_lang(bench_id, lang, fero_bin, cpp_cc, env):
         cargo_toml = os.path.join(src_dir, "Cargo.toml")
         out_bin = os.path.join(out_dir, f"bench{EXE}")
         if os.path.isfile(cargo_toml):
-            target_dir = os.path.join(ROOT, ".work", "cargo-target")
+            # Prefetch crate sources outside compile timing; compile into a fresh per-benchmark target dir.
+            subprocess.run(
+                ["cargo", "fetch", "--manifest-path", cargo_toml],
+                env=env, capture_output=True, text=True,
+            )
+            target_dir = os.path.join(out_dir, "cargo-target")
+            t0 = time.perf_counter()
             r = subprocess.run(
-                ["cargo", "build", "--release", "--manifest-path", cargo_toml, "--target-dir", target_dir],
+                ["cargo", "build", "--release", "--offline", "--manifest-path", cargo_toml, "--target-dir", target_dir],
                 env=env, capture_output=True, text=True,
             )
             if r.returncode != 0:
                 raise RuntimeError(f"cargo build failed ({bench_id}):\n{r.stdout}\n{r.stderr}")
+            compile_ms = (time.perf_counter() - t0) * 1000.0
             built = os.path.join(target_dir, "release", f"bench{EXE}")
             shutil.copy2(built, out_bin)
         else:
             src = os.path.join(src_dir, "main.rs")
+            t0 = time.perf_counter()
             r = subprocess.run(["rustc", "-C", "opt-level=3", "-o", out_bin, src], capture_output=True, text=True)
             if r.returncode != 0:
                 raise RuntimeError(f"rustc failed ({bench_id}):\n{r.stderr}")
-        compile_ms = (time.perf_counter() - t0) * 1000.0
+            compile_ms = (time.perf_counter() - t0) * 1000.0
         size_kb = os.path.getsize(out_bin) / 1024.0
         return [out_bin], compile_ms, size_kb
 
     if lang == "go":
         src = os.path.join(src_dir, "main.go")
         out_bin = os.path.join(out_dir, f"bench{EXE}")
-        r = subprocess.run(["go", "build", "-o", out_bin, src], cwd=src_dir, capture_output=True, text=True)
+        bench_gocache = os.path.join(out_dir, "go-cache")
+        if go_std_cache and os.path.isdir(go_std_cache):
+            shutil.copytree(go_std_cache, bench_gocache)
+        else:
+            os.makedirs(bench_gocache, exist_ok=True)
+        e = env.copy()
+        e["GOCACHE"] = bench_gocache
+        t0 = time.perf_counter()
+        r = subprocess.run(["go", "build", "-o", out_bin, src], cwd=src_dir, env=e, capture_output=True, text=True)
         if r.returncode != 0:
             raise RuntimeError(f"go build failed ({bench_id}):\n{r.stderr}")
         compile_ms = (time.perf_counter() - t0) * 1000.0
@@ -317,11 +419,28 @@ def compile_lang(bench_id, lang, fero_bin, cpp_cc, env):
     if lang == "cpp":
         src = os.path.join(src_dir, "main.cpp")
         out_bin = os.path.join(out_dir, f"bench{EXE}")
+        extra_c = []
+        miniz_c = os.path.join(src_dir, "third_party", "miniz.c")
+        if os.path.isfile(miniz_c):
+            extra_c.append(miniz_c)
+        t0 = time.perf_counter()
         if is_msvc(cpp_cc):
-            cmd = [cpp_cc, "/nologo", "/O2", "/EHsc", "/std:c++20", f"/Fe:{out_bin}", f"/Fo:{out_dir}\\", src]
+            cmd = [cpp_cc, "/nologo", "/O2", "/EHsc", "/std:c++20", f"/Fe:{out_bin}", f"/Fo:{out_dir}\\", src] + extra_c
             r = subprocess.run(cmd, env=env, capture_output=True, text=True)
         else:
-            cmd = [cpp_cc, "-O3", "-std=c++20", "-pthread", "-o", out_bin, src]
+            if extra_c:
+                # Compile C sources with matching C compiler, then link with C++ compiler
+                c_cc = "clang" if "clang" in os.path.basename(cpp_cc) else "gcc"
+                objs = []
+                for idx_c, cf in enumerate(extra_c):
+                    obj = os.path.join(out_dir, f"extra_{idx_c}.o")
+                    rc_c = subprocess.run([c_cc, "-O3", "-c", cf, "-o", obj], env=env, capture_output=True, text=True)
+                    if rc_c.returncode != 0:
+                        raise RuntimeError(f"C compile failed ({bench_id}):\n{rc_c.stdout}\n{rc_c.stderr}")
+                    objs.append(obj)
+                cmd = [cpp_cc, "-O3", "-std=c++20", "-pthread", src] + objs + ["-o", out_bin]
+            else:
+                cmd = [cpp_cc, "-O3", "-std=c++20", "-pthread", "-o", out_bin, src]
             if bench_id == "sha256_hash":
                 cmd.append("-lcrypto")
             r = subprocess.run(cmd, env=env, capture_output=True, text=True)
@@ -337,6 +456,7 @@ def compile_lang(bench_id, lang, fero_bin, cpp_cc, env):
 
     if lang == "java":
         src = os.path.join(src_dir, "Main.java")
+        t0 = time.perf_counter()
         r = subprocess.run(["javac", "-d", out_dir, src], capture_output=True, text=True)
         if r.returncode != 0:
             raise RuntimeError(f"javac failed ({bench_id}):\n{r.stderr}")
@@ -348,6 +468,89 @@ def compile_lang(bench_id, lang, fero_bin, cpp_cc, env):
         return ["java", "-cp", out_dir, "Main"], compile_ms, cls_size
 
     raise ValueError(lang)
+
+def parse_lock_versions(lock_path):
+    """Parse [[package]] name/version pairs from Cargo.lock or fero.lock."""
+    vers = {}
+    if not os.path.isfile(lock_path):
+        return vers
+    cur_name = None
+    with open(lock_path, "r", encoding="utf-8", errors="ignore") as f:
+        for raw in f:
+            line = raw.strip()
+            if line == "[[package]]":
+                cur_name = None
+            elif line.startswith("name = "):
+                cur_name = line.split("=", 1)[1].strip().strip('"')
+            elif line.startswith("version = ") and cur_name:
+                vers[cur_name] = line.split("=", 1)[1].strip().strip('"')
+    return vers
+
+
+def parse_direct_deps(toml_path):
+    """Parse direct dependency names from [dependencies] in fero.toml or Cargo.toml."""
+    deps = []
+    if not os.path.isfile(toml_path):
+        return deps
+    in_deps = False
+    with open(toml_path, "r", encoding="utf-8", errors="ignore") as f:
+        for raw in f:
+            line = raw.strip()
+            if not line or line.startswith("#"):
+                continue
+            if line.startswith("["):
+                in_deps = (line == "[dependencies]")
+                continue
+            if in_deps and "=" in line:
+                name = line.split("=", 1)[0].strip().strip('"')
+                val = line.split("=", 1)[1].strip()
+                ver = val.strip('"') if val.startswith('"') else ""
+                deps.append((name, ver))
+    return deps
+
+
+def detect_libraries(selected_benches, cpp_cc):
+    """Collect third-party libraries and resolved versions used per language."""
+    libs = {l: [] for l in LANG_ORDER}
+    # Map (lang, lib_label) -> list of bench IDs
+    grouped = {l: {} for l in LANG_ORDER}
+
+    def add_lib(lang, label, bench_id):
+        grouped[lang].setdefault(label, []).append(bench_id)
+
+    for b in selected_benches:
+        bid = b["id"]
+        sdir = os.path.join(BENCH_DIR, bid)
+
+        # Fero direct dependencies from fero.toml + resolved version from fero.lock
+        ftoml = os.path.join(sdir, "fero.toml")
+        if os.path.isfile(ftoml):
+            flock = parse_lock_versions(os.path.join(sdir, "fero.lock"))
+            for name, req in parse_direct_deps(ftoml):
+                ver = flock.get(name, req)
+                add_lib("fero", f"{name} {ver}".strip(), bid)
+
+        # Rust direct dependencies from Cargo.toml + resolved version from Cargo.lock
+        ctoml = os.path.join(sdir, "Cargo.toml")
+        if os.path.isfile(ctoml):
+            clock = parse_lock_versions(os.path.join(sdir, "Cargo.lock"))
+            for name, req in parse_direct_deps(ctoml):
+                ver = clock.get(name, req)
+                add_lib("rust", f"{name} {ver}".strip(), bid)
+
+        # C++ third-party / OS crypto & compression libraries
+        if bid == "sha256_hash":
+            add_lib("cpp", "Windows BCrypt (bcrypt.lib)" if is_msvc(cpp_cc) else "OpenSSL libcrypto (-lcrypto)", bid)
+        elif bid == "compress_zlib":
+            add_lib("cpp", "miniz 3.0.2", bid)
+
+    for l in LANG_ORDER:
+        entries = []
+        for label, bids in sorted(grouped[l].items()):
+            entries.append({"lib": label, "benchmarks": bids})
+        libs[l] = entries
+    return libs
+
 
 def main():
     ap = argparse.ArgumentParser(description="Run Fero cross-language benchmarks")
@@ -381,6 +584,11 @@ def main():
         shutil.rmtree(BUILD_DIR, ignore_errors=True)
     os.makedirs(BUILD_DIR, exist_ok=True)
     os.makedirs(os.path.join(RESULTS_DIR, "history"), exist_ok=True)
+
+    # Pre-warm stdlib-only caches for Fero and Go (matching Rust/C++/Java prebuilt stdlibs),
+    # while ensuring every benchmark source and third-party dependency compiles 100% cold.
+    fero_std_cache = prepare_fero_std_cache(args.fero, env) if "fero" in langs else None
+    go_std_cache = prepare_go_std_cache(env) if "go" in langs else None
 
     now_utc = datetime.datetime.now(datetime.timezone.utc)
     meta = {
@@ -430,7 +638,10 @@ def main():
         expected_out = None
         for lang in langs:
             try:
-                run_cmd, compile_ms, binary_kb = compile_lang(bid, lang, args.fero, cpp_cc, env)
+                run_cmd, compile_ms, binary_kb = compile_lang(
+                    bid, lang, args.fero, cpp_cc, env,
+                    fero_std_cache=fero_std_cache, go_std_cache=go_std_cache,
+                )
                 # 1 warmup run + checksum verification
                 _, _, warm_out = run_timed(run_cmd, env=env)
                 if expected_out is None:
@@ -476,6 +687,11 @@ def main():
         print(flush=True)
 
     # Compute geometric mean ratio relative to Fero (other_ms / fero_ms; >1 means Fero is faster)
+    # Record resolved third-party libraries (after builds have generated/updated lockfiles).
+    detected_libs = detect_libraries(selected, cpp_cc)
+    for l in langs:
+        meta["languages"][l]["libraries"] = detected_libs.get(l, [])
+
     summary = {}
     for lang in langs:
         ratios = []

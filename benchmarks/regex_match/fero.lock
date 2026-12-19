@@ -3,7 +3,7 @@
 
 [[registry]]
 name = "regex"
-req = "0.1.0"
-version = "0.1.0"
-archive = "https://github.com/fero-lang/registry/releases/download/regex-0.1.0/regex-0.1.0.zip"
-sha256 = "100c76e93dbdcbbe8b8da30e5c1acd2d3d86c4462fc9b68f5d30f6c841d2ad71"
+req = "0.1.2"
+version = "0.1.2"
+archive = "https://github.com/fero-lang/registry/releases/download/regex-0.1.2/regex-0.1.2.zip"
+sha256 = "28eaac4f029491de0f64d3c7ffb86f511969e78d779997ca135ce8d21464749f"

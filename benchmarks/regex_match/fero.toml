@@ -3,4 +3,4 @@ name = "regex_match"
 version = "0.1.0"
 
 [dependencies]
-regex = "0.1.0"
+regex = "0.1.2"

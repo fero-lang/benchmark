@@ -286,11 +286,16 @@
     const el = document.getElementById("toolchains-grid");
     el.innerHTML = langs.map((l) => {
       const info = meta.languages[l];
+      const libs = Array.isArray(info.libraries) ? info.libraries : [];
+      const libsHtml = libs.length > 0
+        ? libs.map((item) => `${escapeHtml(item.lib)} <span style="opacity:0.75">(${escapeHtml((item.benchmarks || []).join(", "))})</span>`).join(" · ")
+        : "Standard library only";
       return `
         <div class="tc-item">
           <strong><span class="lang-dot" style="background:${LANG_COLORS[l]}"></span>${escapeHtml(info.label)}</strong>
           <code>${escapeHtml(info.version || "—")}</code>
           <code>Flags: ${escapeHtml(info.flags || "—")}</code>
+          <code>Libraries: ${libsHtml}</code>
         </div>
       `;
     }).join("");

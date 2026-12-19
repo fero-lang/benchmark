@@ -1,0 +1,6 @@
+[package]
+name = "compress_zlib"
+version = "0.1.0"
+
+[dependencies]
+compress = "0.1.1"

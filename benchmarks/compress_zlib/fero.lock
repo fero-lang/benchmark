@@ -1,0 +1,23 @@
+# Resolved dependencies (written by fero: keep it with the code;
+# fero update resolves them again).
+
+[[registry]]
+name = "adler32"
+req = "0.1.0"
+version = "0.1.1"
+archive = "https://github.com/fero-lang/registry/releases/download/adler32-0.1.1/adler32-0.1.1.zip"
+sha256 = "3d6def19e9e50b75cfa1faecd8c7e420703e6ee3dca4f807253d646e38cfbd02"
+
+[[registry]]
+name = "compress"
+req = "0.1.1"
+version = "0.1.1"
+archive = "https://github.com/fero-lang/registry/releases/download/compress-0.1.1/compress-0.1.1.zip"
+sha256 = "38d5c10b1a84a100251fc04a2445ce5bc586958ebf4fca3654f3527cfe0f1fc6"
+
+[[registry]]
+name = "crc32"
+req = "0.1.0"
+version = "0.1.1"
+archive = "https://github.com/fero-lang/registry/releases/download/crc32-0.1.1/crc32-0.1.1.zip"
+sha256 = "b13bc04e9fefb3b19738b4c426c9a0f78a15d8d63155f74f0a28efa1a1d502d0"

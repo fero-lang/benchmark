@@ -17,6 +17,7 @@ Interactive benchmark report (powered directly by `results/latest.json`):
 - **`fmt_parse`** — Format `300,000` integers & floating-point numbers to text and parse them back.
 - **`heap_dijkstra`** — Single-source shortest paths on a `50,000`-node, `250,000`-edge sparse graph using a priority queue.
 - **`sha256_hash`** — SHA-256 digest over `128 MiB` of deterministic data.
+- **`compress_zlib`** — Zlib (RFC 1950) default-level compress and decompress of an `8 MiB` structured payload.
 - **`regex_match`** — Compile and match structured regular expressions with capture groups across `30,000` log lines.
 
 ### Memory & Data Structures
@@ -40,7 +41,9 @@ Interactive benchmark report (powered directly by `results/latest.json`):
 python run.py
 ```
 
-The runner always executes the fixed canonical suite (all 6 languages, all 19 scenarios, `1` warmup + `5` timed runs with deterministic checksum verification and Peak RSS measurement) and writes results to `results/latest.json` and `results/history/`. Commit and push to `main` to automatically update the GitHub Pages dashboard.
+The runner always executes the fixed canonical suite (all 6 languages, all 20 scenarios, `1` warmup + `5` timed runs with deterministic checksum verification and Peak RSS measurement) and writes results to `results/latest.json` and `results/history/`. Commit and push to `main` to automatically update the GitHub Pages dashboard.
+
+Compile times measure **cold compilation** with a prebuilt standard library baseline across all compiled languages: every benchmark builds in an isolated directory with no build-cache or third-party dependency reuse (fresh per-benchmark `FERO_CACHE` containing only `std`, fresh per-benchmark Cargo `--target-dir` with offline source prefetch, fresh per-benchmark `GOCACHE` containing only Go's `std`, and clean output directories for C++ and Java).
 
 To point to a specific `fero` binary instead of `fero` on `PATH`:
 

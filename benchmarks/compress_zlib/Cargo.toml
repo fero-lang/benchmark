@@ -1,0 +1,11 @@
+[package]
+name = "compress_zlib"
+version = "0.1.0"
+edition = "2021"
+
+[[bin]]
+name = "bench"
+path = "main.rs"
+
+[dependencies]
+flate2 = "1"
