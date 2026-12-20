@@ -1,6 +1,7 @@
 {
   "latest": "latest.json",
   "history": [
+    "history/20261220-011509.json",
     "history/20261220-011346.json",
     "history/20261219-104307.json",
     "history/20261219-104120.json",
@@ -8,6 +9,16 @@
     "history/20261219-053956.json"
   ],
   "runs": [
+    {
+      "file": "history/20261220-011509.json",
+      "timestamp": "2026-12-20T01:15:09Z",
+      "fero_version": "Fero 0.9.0",
+      "platform": "macOS 15.7.3 (aarch64)",
+      "os": "macOS 15.7.3 (aarch64)",
+      "arch": "aarch64",
+      "cpu": "Apple M4",
+      "runs": 5
+    },
     {
       "file": "history/20261220-011346.json",
       "timestamp": "2026-12-20T01:13:46Z",
