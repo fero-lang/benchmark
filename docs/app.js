@@ -9,12 +9,6 @@
   };
 
   const CAT_ORDER = ["cpu", "memory", "concurrency", "io"];
-  const CAT_LABELS = {
-    cpu: "CPU Compute",
-    memory: "Memory & Data",
-    concurrency: "Concurrency",
-    io: "I/O Intensive",
-  };
   const CAT_SHORT = {
     cpu: "CPU",
     memory: "Memory",
@@ -69,6 +63,7 @@
   let activeCat = "all";
   let activeMetric = "median_ms";
   let activeScale = "linear";
+  let searchQuery = "";
   let sortCol = null;
   let sortAsc = true;
   let overallChart = null;
@@ -82,7 +77,22 @@
     return cssVar(LANG_VAR[lang] || "--accent");
   }
 
-  // Theme selector (auto / light / dark, shared across fero-lang.github.io)
+  function setSelectValue(el, val) {
+    if (!el) return;
+    el.setAttribute("value", val);
+    el.value = val;
+    queueMicrotask(() => {
+      el.value = val;
+    });
+  }
+
+  // Theme selector (auto / light / dark, synchronized with Shoelace .sl-theme-dark)
+  function isDarkActive(mode) {
+    if (mode === "dark") return true;
+    if (mode === "light") return false;
+    return Boolean(window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches);
+  }
+
   function applyTheme(mode) {
     if (mode === "light" || mode === "dark") {
       document.documentElement.setAttribute("data-theme", mode);
@@ -90,15 +100,21 @@
       document.documentElement.removeAttribute("data-theme");
       mode = "auto";
     }
+    document.documentElement.classList.toggle("sl-theme-dark", isDarkActive(mode));
     const sel = document.getElementById("theme-select");
-    if (sel) sel.value = mode;
+    setSelectValue(sel, mode);
+    const ic = document.getElementById("theme-icon");
+    if (ic) {
+      ic.setAttribute("name", mode === "light" ? "sun" : mode === "dark" ? "moon" : "circle-half");
+    }
     if (data) renderAll();
   }
+
   applyTheme(localStorage.getItem("fero-theme") || "auto");
   const themeSel = document.getElementById("theme-select");
   if (themeSel) {
-    themeSel.addEventListener("change", () => {
-      const mode = themeSel.value;
+    themeSel.addEventListener("sl-change", () => {
+      const mode = themeSel.value || "auto";
       if (mode === "auto") localStorage.removeItem("fero-theme");
       else localStorage.setItem("fero-theme", mode);
       applyTheme(mode);
@@ -106,7 +122,7 @@
   }
   if (window.matchMedia) {
     window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
-      if (!localStorage.getItem("fero-theme") && data) renderAll();
+      if (!localStorage.getItem("fero-theme")) applyTheme("auto");
     });
   }
 
@@ -153,8 +169,6 @@
     return s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
   }
 
-  // Computes geometric mean ratio (other / fero; >1 means Fero is better)
-  // and aggregate stat for ANY metric dynamically on the client.
   function computeMetricSummary(langs, metric) {
     const out = {};
     for (const l of langs) {
@@ -213,7 +227,11 @@
     const tip = ratio >= 1.0
       ? `Fero is ${ratio.toFixed(2)}× ${info.betterWord}`
       : `Other is ${(1 / ratio).toFixed(2)}× ${info.worseWord}`;
-    return `<span class="ratio-badge ${cls}" title="${tip}">${ratio.toFixed(2)}×</span>`;
+    return `<sl-tooltip content="${escapeHtml(tip)}" hoist><span class="ratio-badge ${cls}">${ratio.toFixed(2)}×</span></sl-tooltip>`;
+  }
+
+  function envChip(icon, label, value) {
+    return `<sl-tag class="env-chip" size="medium"><sl-icon name="${icon}"></sl-icon><span><strong>${label}:</strong> ${escapeHtml(value)}</span></sl-tag>`;
   }
 
   function renderEnv(meta) {
@@ -228,12 +246,12 @@
     if (m.l3_cache_kb) cacheParts.push(`L3 ${(m.l3_cache_kb / 1024).toFixed(0)} MB`);
     const clock = m.cpu_base_mhz ? ` @ ${(m.cpu_base_mhz / 1000).toFixed(2)} GHz` : "";
     el.innerHTML = [
-      `<span><strong>CPU:</strong> ${escapeHtml(m.cpu || meta.cpu || "Unknown")} (${cores}${clock})</span>`,
-      cacheParts.length ? `<span><strong>Cache:</strong> ${escapeHtml(cacheParts.join(" / "))}</span>` : "",
-      (m.ram_gb || meta.ram_gb) ? `<span><strong>RAM:</strong> ${m.ram_gb || meta.ram_gb} GB</span>` : "",
-      `<span><strong>OS:</strong> ${escapeHtml(meta.os || m.os || "Unknown")}</span>`,
-      `<span><strong>Runs:</strong> ${meta.warmup || 1} warmup + ${meta.runs || 5} timed</span>`,
-      `<span><strong>Updated:</strong> ${escapeHtml(dt)}</span>`,
+      envChip("cpu", "CPU", `${m.cpu || meta.cpu || "Unknown"} (${cores}${clock})`),
+      cacheParts.length ? envChip("layers", "Cache", cacheParts.join(" / ")) : "",
+      (m.ram_gb || meta.ram_gb) ? envChip("memory", "RAM", `${m.ram_gb || meta.ram_gb} GB`) : "",
+      envChip("hdd", "OS", meta.os || m.os || "Unknown"),
+      envChip("speedometer2", "Runs", `${meta.warmup || 1} warmup + ${meta.runs || 5} timed`),
+      envChip("clock-history", "Updated", dt),
     ].filter(Boolean).join("");
   }
 
@@ -254,7 +272,6 @@
 
   function renderSummary(langs, meta, msum) {
     const el = document.getElementById("summary-grid");
-    const info = METRIC_INFO[activeMetric];
     const cards = [];
 
     const fs = msum.fero;
@@ -267,10 +284,10 @@
           : `Top-tier (≤5%) on <strong>${fs.wins}/${data.benchmarks.length}</strong> tests`;
 
     cards.push(`
-      <div class="kpi-card highlight">
+      <div class="kpi-card highlight" style="--card-accent:var(--fero)">
         <div class="kpi-head">
-          <span><span class="lang-dot" style="background:var(--fero)"></span>Fero</span>
-          <span>baseline</span>
+          <span class="kpi-head-left"><span class="lang-dot" style="background:var(--fero)"></span>Fero</span>
+          <sl-tag class="kpi-pill" variant="warning" size="small" pill>baseline</sl-tag>
         </div>
         <div class="kpi-val" style="color:var(--fero)">1.00×</div>
         <div class="kpi-sub">${feroSub}</div>
@@ -285,11 +302,15 @@
       let valText = "—";
       let color = "var(--muted)";
       let desc = fmtAggStat(activeMetric, st);
+      let pillHtml = "";
 
       if (g !== null) {
         valText = `${g.toFixed(2)}×`;
         const feroBetter = g >= 1.0;
         color = feroBetter ? "var(--win)" : "var(--lose)";
+        pillHtml = feroBetter
+          ? `<sl-tag class="kpi-pill" variant="success" size="small" pill>Fero leads</sl-tag>`
+          : "";
         if (activeMetric === "compile_ms") {
           desc = feroBetter
             ? `Fero <strong>${g.toFixed(2)}× faster</strong> · ${fmtVal("compile_ms", st.sum)} total`
@@ -311,9 +332,10 @@
       }
 
       cards.push(`
-        <div class="kpi-card">
+        <div class="kpi-card" style="--card-accent:var(${LANG_VAR[l]})">
           <div class="kpi-head">
-            <span><span class="lang-dot" style="background:var(${LANG_VAR[l]})"></span>vs ${escapeHtml(label)}</span>
+            <span class="kpi-head-left"><span class="lang-dot" style="background:var(${LANG_VAR[l]})"></span>vs ${escapeHtml(label)}</span>
+            ${pillHtml}
           </div>
           <div class="kpi-val" style="color:${color}">${valText}</div>
           <div class="kpi-sub">${desc}</div>
@@ -323,13 +345,11 @@
     el.innerHTML = cards.join("");
   }
 
-  // Custom inline Chart.js plugin: draws 1.00x vertical baseline + value labels at bar tips.
   const overallOverlayPlugin = {
     id: "overallOverlay",
     afterDatasetsDraw(chart) {
       const { ctx, scales, chartArea } = chart;
       if (!scales.x || !scales.y) return;
-      // Dashed reference line at 1.00x
       const x1 = scales.x.getPixelForValue(1.0);
       if (x1 >= chartArea.left && x1 <= chartArea.right) {
         ctx.save();
@@ -342,18 +362,17 @@
         ctx.stroke();
         ctx.restore();
       }
-      // Value labels at end of each bar
       const meta = chart.getDatasetMeta(0);
       const ds = chart.data.datasets[0];
       ctx.save();
-      ctx.font = "600 12px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace";
+      ctx.font = '600 12px "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace';
       ctx.fillStyle = cssVar("--fg");
       ctx.textBaseline = "middle";
       meta.data.forEach((bar, idx) => {
         const v = ds.data[idx];
         const txt = v === null || v === undefined ? "JIT" : (v < 0.01 ? `${v.toFixed(3)}×` : `${v.toFixed(2)}×`);
-        const rawX = v === null || v === undefined || !Number.isFinite(bar.x) ? chartArea.left + 8 : bar.x + 6;
-        const xPos = Math.max(chartArea.left + 6, Math.min(rawX, chartArea.right - 48));
+        const rawX = v === null || v === undefined || !Number.isFinite(bar.x) ? chartArea.left + 8 : bar.x + 8;
+        const xPos = Math.max(chartArea.left + 6, Math.min(rawX, chartArea.right - 50));
         ctx.fillText(txt, xPos, bar.y);
       });
       ctx.restore();
@@ -412,7 +431,6 @@
     const muted = cssVar("--muted");
     const grid = cssVar("--grid");
 
-    // 1. Overall Horizontal Bar Chart
     const labels = langs.map((l) => meta.languages[l].label);
     const values = langs.map((l) => msum[l]?.geomean ?? null);
     const colors = langs.map((l) => langColor(l));
@@ -438,8 +456,8 @@
             label: "Ratio vs Fero",
             data: values,
             backgroundColor: colors,
-            borderRadius: 5,
-            barPercentage: 0.72,
+            borderRadius: 6,
+            barPercentage: 0.7,
           },
         ],
       },
@@ -448,10 +466,12 @@
         responsive: true,
         maintainAspectRatio: false,
         animation: { duration: 280 },
-        layout: { padding: { right: 56 } },
+        layout: { padding: { right: 58 } },
         plugins: {
           legend: { display: false },
           tooltip: {
+            padding: 10,
+            cornerRadius: 8,
             callbacks: {
               label(ctx) {
                 const l = langs[ctx.dataIndex];
@@ -471,6 +491,7 @@
             grid: { color: grid },
             ticks: {
               color: muted,
+              font: { family: '"JetBrains Mono", monospace', size: 11.5 },
               callback: fmtTick,
             },
           },
@@ -478,7 +499,7 @@
             grid: { display: false },
             ticks: {
               color: fg,
-              font: { weight: "600", size: 12.5 },
+              font: { family: '"Inter", sans-serif', weight: "600", size: 12.5 },
             },
           },
         },
@@ -486,7 +507,6 @@
       plugins: [overallOverlayPlugin],
     });
 
-    // 2. Category Breakdown Grouped Bar Chart
     const activeLangs = langs.filter((l) => msum[l]?.geomean !== null);
     const allCatVals = [];
     for (const l of activeLangs) {
@@ -507,7 +527,7 @@
         return v ? Number(v.toFixed(3)) : null;
       }),
       backgroundColor: langColor(l),
-      borderRadius: 4,
+      borderRadius: 5,
     }));
 
     if (categoryChart) categoryChart.destroy();
@@ -530,11 +550,13 @@
               boxHeight: 10,
               usePointStyle: true,
               pointStyle: "circle",
-              padding: 12,
-              font: { size: 11.5 },
+              padding: 14,
+              font: { family: '"Inter", sans-serif', size: 12 },
             },
           },
           tooltip: {
+            padding: 10,
+            cornerRadius: 8,
             callbacks: {
               label(ctx) {
                 const v = ctx.parsed.y;
@@ -547,7 +569,7 @@
         scales: {
           x: {
             grid: { display: false },
-            ticks: { color: fg, font: { weight: "600", size: 12 } },
+            ticks: { color: fg, font: { family: '"Inter", sans-serif', weight: "600", size: 12.5 } },
           },
           y: {
             type: useCatLog ? "logarithmic" : "linear",
@@ -555,6 +577,7 @@
             grid: { color: grid },
             ticks: {
               color: muted,
+              font: { family: '"JetBrains Mono", monospace', size: 11.5 },
               callback: fmtTick,
             },
           },
@@ -564,8 +587,18 @@
   }
 
   function filteredBenchmarks() {
-    if (activeCat === "all") return data.benchmarks;
-    return data.benchmarks.filter((b) => b.category === activeCat);
+    let list = activeCat === "all"
+      ? data.benchmarks
+      : data.benchmarks.filter((b) => b.category === activeCat);
+    const q = searchQuery.trim().toLowerCase();
+    if (q) {
+      list = list.filter((b) =>
+        b.name.toLowerCase().includes(q) ||
+        b.id.toLowerCase().includes(q) ||
+        (b.description || "").toLowerCase().includes(q)
+      );
+    }
+    return list;
   }
 
   function scalePct(val, maxVal) {
@@ -581,6 +614,10 @@
   function renderCharts(langs, meta) {
     const el = document.getElementById("charts-grid");
     const list = filteredBenchmarks();
+    if (!list.length) {
+      el.innerHTML = `<div class="empty-state surface-card">No benchmarks match "<strong>${escapeHtml(searchQuery)}</strong>".</div>`;
+      return;
+    }
     el.innerHTML = list.map((b) => {
       const values = langs.map((l) => metricOf(b, l, activeMetric)).filter((v) => v !== null && v > 0);
       const maxVal = values.length ? Math.max(...values) : 1;
@@ -609,7 +646,7 @@
               <h3>${escapeHtml(b.name)}</h3>
               <p class="bench-desc">${escapeHtml(b.description)}</p>
             </div>
-            <span class="cat-pill">${escapeHtml(CAT_SHORT[b.category] || b.category)}</span>
+            <sl-tag class="cat-tag" size="small" pill>${escapeHtml(CAT_SHORT[b.category] || b.category)}</sl-tag>
           </div>
           ${rows}
         </article>
@@ -625,20 +662,14 @@
     let list = filteredBenchmarks().slice();
     if (sortCol) {
       list.sort((a, b) => {
-        let av;
-        let bv;
         if (sortCol === "_name") {
-          av = a.name;
-          bv = b.name;
-          return sortAsc ? av.localeCompare(bv) : bv.localeCompare(av);
+          return sortAsc ? a.name.localeCompare(b.name) : b.name.localeCompare(a.name);
         }
         if (sortCol === "_cat") {
-          av = a.category;
-          bv = b.category;
-          return sortAsc ? av.localeCompare(bv) : bv.localeCompare(av);
+          return sortAsc ? a.category.localeCompare(b.category) : b.category.localeCompare(a.category);
         }
-        av = metricOf(a, sortCol, activeMetric);
-        bv = metricOf(b, sortCol, activeMetric);
+        const av = metricOf(a, sortCol, activeMetric);
+        const bv = metricOf(b, sortCol, activeMetric);
         const na = av === null || av <= 0 ? Infinity : av;
         const nb = bv === null || bv <= 0 ? Infinity : bv;
         return sortAsc ? na - nb : nb - na;
@@ -681,7 +712,7 @@
       return `
         <tr>
           <td><strong>${escapeHtml(b.name)}</strong><span class="sub-num">${escapeHtml(b.id)}</span></td>
-          <td><span class="cat-pill">${escapeHtml(CAT_SHORT[b.category] || b.category)}</span></td>
+          <td><sl-tag class="cat-tag" size="small" pill>${escapeHtml(CAT_SHORT[b.category] || b.category)}</sl-tag></td>
           ${cols}
         </tr>
       `;
@@ -699,10 +730,12 @@
         : "Standard library only";
       return `
         <div class="tc-item">
-          <strong><span class="lang-dot" style="background:var(${LANG_VAR[l]})"></span>${escapeHtml(info.label)}</strong>
+          <div class="tc-head">
+            <strong><span class="lang-dot" style="background:var(${LANG_VAR[l]})"></span>${escapeHtml(info.label)}</strong>
+          </div>
           <code>${escapeHtml(info.version || "—")}</code>
-          <code>Flags: ${escapeHtml(info.flags || "—")}</code>
-          <code>Libraries: ${libsHtml}</code>
+          <code><span class="tc-meta-label">Flags:</span> ${escapeHtml(info.flags || "—")}</code>
+          <code><span class="tc-meta-label">Libraries:</span> ${libsHtml}</code>
         </div>
       `;
     }).join("");
@@ -732,34 +765,38 @@
   }
 
   async function init() {
-    // Top-level Metric pills
-    document.getElementById("metric-tabs").addEventListener("click", (ev) => {
-      const btn = ev.target.closest(".metric-pill");
-      if (!btn) return;
-      document.querySelectorAll(".metric-pill").forEach((b) => {
-        b.classList.remove("active");
-        b.setAttribute("aria-selected", "false");
-      });
-      btn.classList.add("active");
-      btn.setAttribute("aria-selected", "true");
-      activeMetric = btn.dataset.metric;
+    // Top-level Metric radio group
+    const metricGroup = document.getElementById("metric-tabs");
+    metricGroup.addEventListener("sl-change", () => {
+      if (!metricGroup.value) return;
+      activeMetric = metricGroup.value;
       renderAll();
     });
 
-    // Category filter tabs
-    document.getElementById("category-tabs").addEventListener("click", (ev) => {
-      const btn = ev.target.closest(".tab");
-      if (!btn || !data) return;
-      document.querySelectorAll(".tab").forEach((b) => b.classList.remove("active"));
-      btn.classList.add("active");
-      activeCat = btn.dataset.cat;
+    // Category filter radio group
+    const catGroup = document.getElementById("category-tabs");
+    catGroup.addEventListener("sl-change", () => {
+      if (!catGroup.value || !data) return;
+      activeCat = catGroup.value;
       renderCharts(Object.keys(data.meta.languages), data.meta);
       renderTable(Object.keys(data.meta.languages), data.meta);
     });
 
-    // Bar scale toggle
-    document.getElementById("scale-select").addEventListener("change", (ev) => {
-      activeScale = ev.target.value;
+    // Live benchmark search filter
+    const searchInput = document.getElementById("bench-search");
+    const onSearch = () => {
+      searchQuery = searchInput.value || "";
+      if (!data) return;
+      renderCharts(Object.keys(data.meta.languages), data.meta);
+      renderTable(Object.keys(data.meta.languages), data.meta);
+    };
+    searchInput.addEventListener("sl-input", onSearch);
+    searchInput.addEventListener("sl-clear", onSearch);
+
+    // Bar scale selector
+    const scaleSel = document.getElementById("scale-select");
+    scaleSel.addEventListener("sl-change", () => {
+      activeScale = scaleSel.value || "linear";
       if (data) renderCharts(Object.keys(data.meta.languages), data.meta);
     });
 
@@ -784,6 +821,10 @@
     const countEl = document.getElementById("history-count");
 
     let allRuns = [];
+    let versions = [];
+    let platforms = [];
+    let filteredRuns = [];
+
     function fmtVersion(v) {
       return String(v || "").replace(/^fero\b/i, "Fero");
     }
@@ -802,34 +843,30 @@
       return parts.join(" · ") + (isLatest ? " (latest)" : "");
     }
 
-    function syncLatestSelectStyle() {
-      const latestFile = allRuns.length > 0 ? allRuns[0].file : "";
-      runSel.classList.toggle("is-latest", Boolean(latestFile && runSel.value === latestFile));
-    }
-
     function applyRunFilters(autoLoad) {
-      const wantVer = verSel.value;
-      const wantPlat = platSel.value;
-      const filtered = allRuns.filter((r) =>
-        (wantVer === "all" || r.fero_version === wantVer) &&
-        (wantPlat === "all" || r.platform === wantPlat)
+      const verKey = verSel.value || "all";
+      const platKey = platSel.value || "all";
+      const wantVer = verKey === "all" ? null : versions[Number(verKey)];
+      const wantPlat = platKey === "all" ? null : platforms[Number(platKey)];
+      filteredRuns = allRuns.filter((r) =>
+        (!wantVer || r.fero_version === wantVer) &&
+        (!wantPlat || r.platform === wantPlat)
       );
-      if (!filtered.length) {
-        runSel.innerHTML = `<option value="">No matching runs</option>`;
-        runSel.classList.remove("is-latest");
+      if (!filteredRuns.length) {
+        runSel.innerHTML = `<sl-option value="none" disabled>No matching runs</sl-option>`;
+        setSelectValue(runSel, "none");
         countEl.textContent = `0 / ${allRuns.length} snapshots`;
         return;
       }
       const latestFile = allRuns.length > 0 ? allRuns[0].file : "";
-      runSel.innerHTML = filtered.map((r) => {
+      runSel.innerHTML = filteredRuns.map((r, idx) => {
         const isLatest = r.file === latestFile;
-        const attrs = isLatest ? ` class="latest-run" style="font-weight:700"` : "";
-        return `<option value="${escapeHtml(r.file)}"${attrs}>${escapeHtml(fmtRunLabel(r, isLatest))}</option>`;
+        return `<sl-option value="r${idx}">${escapeHtml(fmtRunLabel(r, isLatest))}</sl-option>`;
       }).join("");
-      syncLatestSelectStyle();
-      countEl.textContent = `${filtered.length} / ${allRuns.length} snapshot${allRuns.length === 1 ? "" : "s"}`;
+      setSelectValue(runSel, "r0");
+      countEl.textContent = `${filteredRuns.length} / ${allRuns.length} snapshot${allRuns.length === 1 ? "" : "s"}`;
       if (autoLoad) {
-        loadReport(filtered[0].file).catch((e) => {
+        loadReport(filteredRuns[0].file).catch((e) => {
           document.getElementById("env-bar").textContent = `Could not load benchmark results: ${e.message}`;
         });
       }
@@ -846,20 +883,41 @@
           allRuns = manifest.history.map((h) => ({ file: h, timestamp: "", fero_version: "unknown", platform: "Unknown" }));
         }
         if (allRuns.length > 0) {
-          const versions = [...new Set(allRuns.map((r) => r.fero_version).filter(Boolean))];
-          const platforms = [...new Set(allRuns.map((r) => r.platform).filter(Boolean))];
-          verSel.innerHTML = `<option value="all">All (${versions.length})</option>` +
-            versions.map((v) => `<option value="${escapeHtml(v)}">${escapeHtml(fmtVersion(v))}</option>`).join("");
-          platSel.innerHTML = `<option value="all">All (${platforms.length})</option>` +
-            platforms.map((p) => `<option value="${escapeHtml(p)}">${escapeHtml(p)}</option>`).join("");
-          verSel.addEventListener("change", () => applyRunFilters(true));
-          platSel.addEventListener("change", () => applyRunFilters(true));
-          runSel.addEventListener("change", () => {
-            syncLatestSelectStyle();
-            if (runSel.value) loadReport(runSel.value);
+          versions = [...new Set(allRuns.map((r) => r.fero_version).filter(Boolean))];
+          platforms = [...new Set(allRuns.map((r) => r.platform).filter(Boolean))];
+          verSel.innerHTML = `<sl-option value="all">All (${versions.length})</sl-option>` +
+            versions.map((v, i) => `<sl-option value="${i}">${escapeHtml(fmtVersion(v))}</sl-option>`).join("");
+          platSel.innerHTML = `<sl-option value="all">All (${platforms.length})</sl-option>` +
+            platforms.map((p, i) => `<sl-option value="${i}">${escapeHtml(p)}</sl-option>`).join("");
+          setSelectValue(verSel, "all");
+          setSelectValue(platSel, "all");
+
+          verSel.addEventListener("sl-change", () => applyRunFilters(true));
+          platSel.addEventListener("sl-change", () => applyRunFilters(true));
+          runSel.addEventListener("sl-change", () => {
+            const val = runSel.value || "";
+            if (val.startsWith("r")) {
+              const r = filteredRuns[Number(val.slice(1))];
+              if (r) loadReport(r.file);
+            }
           });
           histBar.hidden = false;
           applyRunFilters(false);
+          // Re-sync Shoelace select display labels once custom elements finish upgrading.
+          if (window.customElements && customElements.whenDefined) {
+            Promise.allSettled([
+              customElements.whenDefined("sl-select"),
+              customElements.whenDefined("sl-option"),
+            ]).then(() => {
+              requestAnimationFrame(() => {
+                setSelectValue(verSel, verSel.value || "all");
+                setSelectValue(platSel, platSel.value || "all");
+                setSelectValue(runSel, runSel.value || "r0");
+                setSelectValue(themeSel, localStorage.getItem("fero-theme") || "auto");
+                setSelectValue(scaleSel, activeScale);
+              });
+            });
+          }
           await loadReport(allRuns[0].file);
           loaded = true;
         }

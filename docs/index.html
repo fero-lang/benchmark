@@ -4,8 +4,21 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Fero Benchmarks — Performance Comparison</title>
-  <link rel="stylesheet" href="style.css?v=4" />
-  <script>(function(){var t=localStorage.getItem("fero-theme");if(t==="light"||t==="dark")document.documentElement.setAttribute("data-theme",t);})();</script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@shoelace-style/shoelace@2.20.1/cdn/themes/light.css" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@shoelace-style/shoelace@2.20.1/cdn/themes/dark.css" />
+  <link rel="stylesheet" href="style.css?v=5" />
+  <script>
+    (function () {
+      var t = localStorage.getItem("fero-theme");
+      var dark = t === "dark" || (!t && window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches);
+      if (t === "light" || t === "dark") document.documentElement.setAttribute("data-theme", t);
+      if (dark) document.documentElement.classList.add("sl-theme-dark");
+    })();
+  </script>
+  <script type="module" src="https://cdn.jsdelivr.net/npm/@shoelace-style/shoelace@2.20.1/cdn/shoelace-autoloader.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.8/dist/chart.umd.min.js" defer></script>
 </head>
 <body>
@@ -14,68 +27,94 @@
       <div class="brand">
         <span class="brand-badge">F</span>
         <span class="brand-title">Fero Benchmarks</span>
-        <span class="brand-sub">vs Rust · Go · C++ · Node.js · Java</span>
+        <sl-tag class="brand-sub" size="small" pill>vs Rust · Go · C++ · Node.js · Java</sl-tag>
       </div>
       <nav class="nav-right">
-        <a href="https://github.com/fero-lang/fero" target="_blank" rel="noopener">Fero</a>
-        <a href="https://fero-lang.github.io/registry/" target="_blank" rel="noopener">Registry</a>
-        <a href="https://github.com/fero-lang/benchmark" target="_blank" rel="noopener">GitHub</a>
-        <select id="theme-select" title="Color theme" aria-label="Color theme">
-          <option value="auto">Auto</option>
-          <option value="light">Light</option>
-          <option value="dark">Dark</option>
-        </select>
+        <sl-button variant="text" size="small" href="https://github.com/fero-lang/fero" target="_blank" rel="noopener">
+          <sl-icon slot="prefix" name="terminal"></sl-icon>
+          Fero
+        </sl-button>
+        <sl-button variant="text" size="small" href="https://fero-lang.github.io/registry/" target="_blank" rel="noopener">
+          <sl-icon slot="prefix" name="box-seam"></sl-icon>
+          Registry
+        </sl-button>
+        <sl-button variant="text" size="small" href="https://github.com/fero-lang/benchmark" target="_blank" rel="noopener">
+          <sl-icon slot="prefix" name="github"></sl-icon>
+          GitHub
+        </sl-button>
+        <sl-select id="theme-select" class="theme-select" size="small" value="auto" hoist aria-label="Color theme">
+          <sl-icon slot="prefix" id="theme-icon" name="circle-half"></sl-icon>
+          <sl-option value="auto"><sl-icon slot="prefix" name="circle-half"></sl-icon>Auto</sl-option>
+          <sl-option value="light"><sl-icon slot="prefix" name="sun"></sl-icon>Light</sl-option>
+          <sl-option value="dark"><sl-icon slot="prefix" name="moon"></sl-icon>Dark</sl-option>
+        </sl-select>
       </nav>
     </div>
   </header>
 
   <main class="container">
     <section class="hero">
-      <h1>Fero Language Performance Benchmarks</h1>
-      <p>
-        Apples-to-apples comparison across CPU compute, memory &amp; data structures, concurrency,
-        and I/O workloads. Every language runs the exact same algorithm and passes identical deterministic checksums.
-      </p>
+      <div class="hero-top">
+        <h1>Fero Language Performance Benchmarks</h1>
+        <p>
+          Apples-to-apples comparison across CPU compute, memory &amp; data structures, concurrency,
+          and I/O workloads. Every language runs the exact same algorithm and passes identical deterministic checksums.
+        </p>
+      </div>
 
-      <div id="history-bar" class="history-bar" hidden>
+      <div id="history-bar" class="history-bar surface-card" hidden>
         <div class="filter-field">
           <label for="filter-version">Fero Version</label>
-          <select id="filter-version"></select>
+          <sl-select id="filter-version" size="small" value="all" hoist></sl-select>
         </div>
         <div class="filter-field">
           <label for="filter-platform">Platform</label>
-          <select id="filter-platform"></select>
+          <sl-select id="filter-platform" size="small" value="all" hoist></sl-select>
         </div>
         <div class="filter-field filter-grow">
           <label for="run-selector">Snapshot</label>
-          <select id="run-selector"></select>
+          <sl-select id="run-selector" size="small" hoist></sl-select>
         </div>
-        <span id="history-count" class="history-count"></span>
+        <sl-tag id="history-count" class="history-count" size="small" pill></sl-tag>
       </div>
 
-      <div id="env-bar" class="env-bar">Loading benchmark results…</div>
+      <div id="env-bar" class="env-bar">
+        <span class="loading-inline"><sl-spinner></sl-spinner> Loading benchmark results…</span>
+      </div>
     </section>
 
-    <section class="metric-toolbar" aria-label="Metric selector">
+    <section class="metric-toolbar surface-card" aria-label="Metric selector">
       <div class="metric-toolbar-head">
-        <span class="metric-toolbar-label">Metric</span>
+        <span class="metric-toolbar-label"><sl-icon name="sliders"></sl-icon> Metric</span>
         <span id="metric-hint" class="metric-hint">Lower is better · Median wall time across 5 runs</span>
       </div>
-      <div id="metric-tabs" class="metric-pills" role="tablist">
-        <button class="metric-pill active" role="tab" aria-selected="true" data-metric="median_ms">Execution Time</button>
-        <button class="metric-pill" role="tab" aria-selected="false" data-metric="compile_ms">Compile Time</button>
-        <button class="metric-pill" role="tab" aria-selected="false" data-metric="peak_rss_mb">Peak Memory</button>
-        <button class="metric-pill" role="tab" aria-selected="false" data-metric="binary_kb">Binary Size</button>
-      </div>
+      <sl-radio-group id="metric-tabs" class="metric-group" value="median_ms" aria-label="Select benchmark metric">
+        <sl-radio-button value="median_ms" pill size="small">
+          <sl-icon slot="prefix" name="stopwatch"></sl-icon>
+          Execution Time
+        </sl-radio-button>
+        <sl-radio-button value="compile_ms" pill size="small">
+          <sl-icon slot="prefix" name="hammer"></sl-icon>
+          Compile Time
+        </sl-radio-button>
+        <sl-radio-button value="peak_rss_mb" pill size="small">
+          <sl-icon slot="prefix" name="memory"></sl-icon>
+          Peak Memory
+        </sl-radio-button>
+        <sl-radio-button value="binary_kb" pill size="small">
+          <sl-icon slot="prefix" name="file-earmark-zip"></sl-icon>
+          Binary Size
+        </sl-radio-button>
+      </sl-radio-group>
     </section>
 
     <section id="summary-grid" class="summary-grid"></section>
 
     <section class="overview-grid">
-      <div class="panel overview-panel">
+      <div class="panel overview-panel surface-card">
         <div class="panel-head">
           <div>
-            <h2 id="overall-title" class="panel-title">Overall Execution Time Relative to Fero</h2>
+            <h2 id="overall-title" class="panel-title">Overall Execution Speed Relative to Fero</h2>
             <p id="overall-desc" class="panel-desc">
               Geometric mean ratio vs Fero (<code>&gt; 1.00×</code> means Fero is better).
             </p>
@@ -88,7 +127,7 @@
         </div>
       </div>
 
-      <div class="panel overview-panel">
+      <div class="panel overview-panel surface-card">
         <div class="panel-head">
           <div>
             <h2 id="category-title" class="panel-title">Category Breakdown Relative to Fero</h2>
@@ -105,25 +144,27 @@
     </section>
 
     <section class="controls">
-      <div id="category-tabs" class="tabs">
-        <button class="tab active" data-cat="all">All</button>
-        <button class="tab" data-cat="cpu">CPU Compute</button>
-        <button class="tab" data-cat="memory">Memory &amp; Data</button>
-        <button class="tab" data-cat="concurrency">Concurrency</button>
-        <button class="tab" data-cat="io">I/O</button>
-      </div>
-      <div class="control-group">
-        <label for="scale-select">Bar Scale:</label>
-        <select id="scale-select">
-          <option value="linear" selected>Linear</option>
-          <option value="log">Logarithmic</option>
-        </select>
+      <sl-radio-group id="category-tabs" class="cat-group" value="all" aria-label="Filter by category">
+        <sl-radio-button value="all" size="small">All</sl-radio-button>
+        <sl-radio-button value="cpu" size="small">CPU Compute</sl-radio-button>
+        <sl-radio-button value="memory" size="small">Memory &amp; Data</sl-radio-button>
+        <sl-radio-button value="concurrency" size="small">Concurrency</sl-radio-button>
+        <sl-radio-button value="io" size="small">I/O</sl-radio-button>
+      </sl-radio-group>
+      <div class="control-actions">
+        <sl-input id="bench-search" class="bench-search" size="small" placeholder="Filter benchmarks…" clearable aria-label="Filter benchmarks">
+          <sl-icon name="search" slot="prefix"></sl-icon>
+        </sl-input>
+        <sl-select id="scale-select" class="scale-select" size="small" value="linear" hoist aria-label="Bar scale">
+          <sl-option value="linear">Linear scale</sl-option>
+          <sl-option value="log">Log scale</sl-option>
+        </sl-select>
       </div>
     </section>
 
     <section id="charts-grid" class="charts-grid"></section>
 
-    <section class="panel">
+    <section class="panel surface-card">
       <div class="panel-head">
         <div>
           <h2 id="table-title" class="panel-title">Detailed Results Table</h2>
@@ -137,7 +178,7 @@
       </div>
     </section>
 
-    <section class="panel">
+    <section class="panel surface-card">
       <div class="panel-head">
         <div>
           <h2 class="panel-title">Toolchains &amp; Compilation Flags</h2>
@@ -153,6 +194,6 @@
     </footer>
   </main>
 
-  <script src="app.js?v=4" defer></script>
+  <script src="app.js?v=5" defer></script>
 </body>
 </html>
