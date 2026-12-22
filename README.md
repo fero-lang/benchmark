@@ -53,8 +53,6 @@ To point to a specific `fero` binary instead of `fero` on `PATH`:
 fero run -- --fero /path/to/fero
 ```
 
-*(Note: building the native Fero runner requires Fero with `std::process::ResourceUsage`; a legacy `python run.py` script is also retained in the repository for earlier Fero releases.)*
-
 ## License
 
 MIT
