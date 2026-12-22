@@ -9,7 +9,7 @@
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" />
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@shoelace-style/shoelace@2.20.1/cdn/themes/light.css" />
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@shoelace-style/shoelace@2.20.1/cdn/themes/dark.css" />
-  <link rel="stylesheet" href="style.css?v=5" />
+  <link rel="stylesheet" href="style.css?v=6" />
   <script>
     (function () {
       var t = localStorage.getItem("fero-theme");
@@ -84,28 +84,28 @@
     </section>
 
     <section class="metric-toolbar surface-card" aria-label="Metric selector">
-      <div class="metric-toolbar-head">
+      <div class="metric-toolbar-row">
         <span class="metric-toolbar-label"><sl-icon name="sliders"></sl-icon> Metric</span>
-        <span id="metric-hint" class="metric-hint">Lower is better · Median wall time across 5 runs</span>
+        <sl-radio-group id="metric-tabs" class="metric-group" value="median_ms" aria-label="Select benchmark metric">
+          <sl-radio-button value="median_ms" pill size="small">
+            <sl-icon slot="prefix" name="stopwatch"></sl-icon>
+            Execution Time
+          </sl-radio-button>
+          <sl-radio-button value="compile_ms" pill size="small">
+            <sl-icon slot="prefix" name="hammer"></sl-icon>
+            Compile Time
+          </sl-radio-button>
+          <sl-radio-button value="peak_rss_mb" pill size="small">
+            <sl-icon slot="prefix" name="memory"></sl-icon>
+            Peak Memory
+          </sl-radio-button>
+          <sl-radio-button value="binary_kb" pill size="small">
+            <sl-icon slot="prefix" name="file-earmark-zip"></sl-icon>
+            Binary Size
+          </sl-radio-button>
+        </sl-radio-group>
       </div>
-      <sl-radio-group id="metric-tabs" class="metric-group" value="median_ms" aria-label="Select benchmark metric">
-        <sl-radio-button value="median_ms" pill size="small">
-          <sl-icon slot="prefix" name="stopwatch"></sl-icon>
-          Execution Time
-        </sl-radio-button>
-        <sl-radio-button value="compile_ms" pill size="small">
-          <sl-icon slot="prefix" name="hammer"></sl-icon>
-          Compile Time
-        </sl-radio-button>
-        <sl-radio-button value="peak_rss_mb" pill size="small">
-          <sl-icon slot="prefix" name="memory"></sl-icon>
-          Peak Memory
-        </sl-radio-button>
-        <sl-radio-button value="binary_kb" pill size="small">
-          <sl-icon slot="prefix" name="file-earmark-zip"></sl-icon>
-          Binary Size
-        </sl-radio-button>
-      </sl-radio-group>
+      <div id="metric-hint" class="metric-hint">Lower is better · Median wall time across 5 runs</div>
     </section>
 
     <section id="summary-grid" class="summary-grid"></section>
@@ -194,6 +194,6 @@
     </footer>
   </main>
 
-  <script src="app.js?v=5" defer></script>
+  <script src="app.js?v=6" defer></script>
 </body>
 </html>
