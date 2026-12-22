@@ -1,9 +1,20 @@
 {
   "latest": "latest.json",
   "history": [
+    "history/20261222-105151.json",
     "history/20261222-051712.json"
   ],
   "runs": [
+    {
+      "file": "history/20261222-105151.json",
+      "timestamp": "2026-12-22T10:51:51Z",
+      "fero_version": "Fero 0.14.0",
+      "platform": "macOS 15.7.3 (aarch64)",
+      "os": "macOS 15.7.3 (aarch64)",
+      "arch": "aarch64",
+      "cpu": "Apple M4",
+      "runs": 5
+    },
     {
       "file": "history/20261222-051712.json",
       "timestamp": "2026-12-22T05:17:12Z",
