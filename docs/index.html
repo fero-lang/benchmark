@@ -4,36 +4,39 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Fero Benchmarks — Performance Comparison</title>
-  <link rel="stylesheet" href="style.css?v=3" />
+  <link rel="stylesheet" href="style.css?v=4" />
   <script>(function(){var t=localStorage.getItem("fero-theme");if(t==="light"||t==="dark")document.documentElement.setAttribute("data-theme",t);})();</script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.8/dist/chart.umd.min.js" defer></script>
 </head>
 <body>
   <header class="topbar">
-    <div class="brand">
-      <span class="brand-badge">F</span>
-      <span>Fero Benchmarks</span>
-      <span class="brand-sub">vs Rust · Go · C++ · Node.js · Java</span>
+    <div class="topbar-inner">
+      <div class="brand">
+        <span class="brand-badge">F</span>
+        <span class="brand-title">Fero Benchmarks</span>
+        <span class="brand-sub">vs Rust · Go · C++ · Node.js · Java</span>
+      </div>
+      <nav class="nav-right">
+        <a href="https://github.com/fero-lang/fero" target="_blank" rel="noopener">Fero</a>
+        <a href="https://fero-lang.github.io/registry/" target="_blank" rel="noopener">Registry</a>
+        <a href="https://github.com/fero-lang/benchmark" target="_blank" rel="noopener">GitHub</a>
+        <select id="theme-select" title="Color theme" aria-label="Color theme">
+          <option value="auto">Auto</option>
+          <option value="light">Light</option>
+          <option value="dark">Dark</option>
+        </select>
+      </nav>
     </div>
-    <nav class="nav-right">
-      <a href="https://github.com/fero-lang/fero" target="_blank" rel="noopener">Fero</a>
-      <a href="https://fero-lang.github.io/registry/" target="_blank" rel="noopener">Registry</a>
-      <a href="https://github.com/fero-lang/benchmark" target="_blank" rel="noopener">GitHub</a>
-      <select id="theme-select" title="Color theme">
-        <option value="auto">Theme: Auto</option>
-        <option value="light">Theme: Light</option>
-        <option value="dark">Theme: Dark</option>
-      </select>
-    </nav>
   </header>
 
   <main class="container">
     <section class="hero">
       <h1>Fero Language Performance Benchmarks</h1>
       <p>
-        Apples-to-apples performance comparison across CPU compute, memory allocation, data structures,
-        multi-threaded concurrency, and I/O workloads. Every language executes the exact same algorithm
-        and is verified against an identical deterministic checksum.
+        Apples-to-apples comparison across CPU compute, memory &amp; data structures, concurrency,
+        and I/O workloads. Every language runs the exact same algorithm and passes identical deterministic checksums.
       </p>
+
       <div id="history-bar" class="history-bar" hidden>
         <div class="filter-field">
           <label for="filter-version">Fero Version</label>
@@ -44,47 +47,73 @@
           <select id="filter-platform"></select>
         </div>
         <div class="filter-field filter-grow">
-          <label for="run-selector">Snapshot (Time)</label>
+          <label for="run-selector">Snapshot</label>
           <select id="run-selector"></select>
         </div>
         <span id="history-count" class="history-count"></span>
       </div>
+
       <div id="env-bar" class="env-bar">Loading benchmark results…</div>
+    </section>
+
+    <section class="metric-toolbar" aria-label="Metric selector">
+      <div class="metric-toolbar-head">
+        <span class="metric-toolbar-label">Metric</span>
+        <span id="metric-hint" class="metric-hint">Lower is better · Median wall time across 5 runs</span>
+      </div>
+      <div id="metric-tabs" class="metric-pills" role="tablist">
+        <button class="metric-pill active" role="tab" aria-selected="true" data-metric="median_ms">Execution Time</button>
+        <button class="metric-pill" role="tab" aria-selected="false" data-metric="compile_ms">Compile Time</button>
+        <button class="metric-pill" role="tab" aria-selected="false" data-metric="peak_rss_mb">Peak Memory</button>
+        <button class="metric-pill" role="tab" aria-selected="false" data-metric="binary_kb">Binary Size</button>
+      </div>
     </section>
 
     <section id="summary-grid" class="summary-grid"></section>
 
-    <section class="panel">
-      <div class="panel-head">
-        <div>
-          <h2 class="panel-title">Overall Speed Relative to Fero (Geometric Mean)</h2>
-          <p class="panel-desc">
-            Values above <code>1.00×</code> mean Fero runs faster than the compared language (lower execution time is better).
-          </p>
+    <section class="overview-grid">
+      <div class="panel overview-panel">
+        <div class="panel-head">
+          <div>
+            <h2 id="overall-title" class="panel-title">Overall Execution Time Relative to Fero</h2>
+            <p id="overall-desc" class="panel-desc">
+              Geometric mean ratio vs Fero (<code>&gt; 1.00×</code> means Fero is better).
+            </p>
+          </div>
+          <div id="legend" class="legend"></div>
         </div>
-        <div id="legend" class="legend"></div>
+        <div class="chart-box">
+          <canvas id="overall-canvas" aria-label="Overall comparison chart"></canvas>
+          <div id="overall-fallback" class="chart-fallback" hidden></div>
+        </div>
       </div>
-      <div id="geomean-chart"></div>
+
+      <div class="panel overview-panel">
+        <div class="panel-head">
+          <div>
+            <h2 id="category-title" class="panel-title">Category Breakdown Relative to Fero</h2>
+            <p id="category-desc" class="panel-desc">
+              Geometric mean per category (log scale when spread is wide).
+            </p>
+          </div>
+        </div>
+        <div class="chart-box">
+          <canvas id="category-canvas" aria-label="Category breakdown chart"></canvas>
+          <div id="category-fallback" class="chart-fallback" hidden></div>
+        </div>
+      </div>
     </section>
 
     <section class="controls">
       <div id="category-tabs" class="tabs">
-        <button class="tab active" data-cat="all">All Scenarios</button>
+        <button class="tab active" data-cat="all">All</button>
         <button class="tab" data-cat="cpu">CPU Compute</button>
-        <button class="tab" data-cat="memory">Memory &amp; Data Structures</button>
+        <button class="tab" data-cat="memory">Memory &amp; Data</button>
         <button class="tab" data-cat="concurrency">Concurrency</button>
-        <button class="tab" data-cat="io">I/O Intensive</button>
+        <button class="tab" data-cat="io">I/O</button>
       </div>
       <div class="control-group">
-        <label for="metric-select">Metric:</label>
-        <select id="metric-select">
-          <option value="median_ms" selected>Execution Time (ms)</option>
-          <option value="ratio">Relative to Fero (×)</option>
-          <option value="peak_rss_mb">Peak RSS Memory (MB)</option>
-          <option value="compile_ms">Compile Time (ms)</option>
-          <option value="binary_kb">Binary Size (KB)</option>
-        </select>
-        <label for="scale-select">Scale:</label>
+        <label for="scale-select">Bar Scale:</label>
         <select id="scale-select">
           <option value="linear" selected>Linear</option>
           <option value="log">Logarithmic</option>
@@ -97,9 +126,9 @@
     <section class="panel">
       <div class="panel-head">
         <div>
-          <h2 class="panel-title">Detailed Results Table</h2>
-          <p class="panel-desc">
-            Median wall time across timed runs (with ±stddev and relative speed vs Fero). Fastest language in each row is highlighted in green.
+          <h2 id="table-title" class="panel-title">Detailed Results Table</h2>
+          <p id="table-desc" class="panel-desc">
+            Click any column header to sort. Best value in each row is highlighted in green.
           </p>
         </div>
       </div>
@@ -112,7 +141,7 @@
       <div class="panel-head">
         <div>
           <h2 class="panel-title">Toolchains &amp; Compilation Flags</h2>
-          <p class="panel-desc">Exact compiler/runtime versions and optimization flags recorded by <code>run.py</code>.</p>
+          <p class="panel-desc">Exact compiler/runtime versions, optimization flags, and libraries recorded by the benchmark runner.</p>
         </div>
       </div>
       <div id="toolchains-grid" class="toolchains-grid"></div>
@@ -124,6 +153,6 @@
     </footer>
   </main>
 
-  <script src="app.js?v=3"></script>
+  <script src="app.js?v=4" defer></script>
 </body>
 </html>

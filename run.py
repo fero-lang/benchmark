@@ -292,7 +292,7 @@ def prepare_fero_std_cache(fero_bin, env):
 
 
 def prepare_go_std_cache(env):
-    """Build a clean GOCACHE containing ONLY precompiled Go stdlib packages used by the suite."""
+    """Build a clean GOCACHE containing ONLY Go's core stdlib packages matching Rust/Fero `std`."""
     base = os.path.join(ROOT, ".work", "go-std-cache")
     if os.path.exists(base):
         shutil.rmtree(base, ignore_errors=True)
@@ -305,9 +305,9 @@ def prepare_go_std_cache(env):
         f.write(
             'package main\n'
             'import (\n'
-            '\t_ "bufio"\n\t_ "bytes"\n\t_ "container/heap"\n\t_ "crypto/sha256"\n'
-            '\t_ "encoding/binary"\n\t_ "encoding/hex"\n\t_ "fmt"\n\t_ "io"\n'
-            '\t_ "math"\n\t_ "net"\n\t_ "net/http"\n\t_ "os"\n\t_ "regexp"\n'
+            '\t_ "bufio"\n\t_ "bytes"\n\t_ "container/heap"\n'
+            '\t_ "encoding/binary"\n\t_ "fmt"\n\t_ "io"\n'
+            '\t_ "math"\n\t_ "net"\n\t_ "os"\n'
             '\t_ "runtime"\n\t_ "sort"\n\t_ "strconv"\n\t_ "strings"\n\t_ "sync"\n'
             '\t_ "sync/atomic"\n\t_ "time"\n'
             ')\n'

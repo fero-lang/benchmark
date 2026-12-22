@@ -106,8 +106,10 @@ pub fn prepare_fero_std_cache(
     Ok(base)
 }
 
-/// Builds a clean `GOCACHE` containing ONLY precompiled Go stdlib packages
-/// used by the benchmark suite.
+/// Builds a clean `GOCACHE` containing ONLY Go's core stdlib packages that
+/// correspond to Rust/Fero's prebuilt `std` (excluding higher-level packages
+/// like `crypto/sha256`, `encoding/hex`, `regexp`, `compress/zlib`, and
+/// `net/http` so those compile cold just as external crates do in Fero/Rust).
 pub fn prepare_go_std_cache(work_dir: &Path, env: &EnvMap) -> Result<PathBuf, String> {
     fs::create_dir_all(work_dir)
         .map_err(|e| format!("Failed to create {}: {}", work_dir.display(), e))?;
@@ -121,7 +123,7 @@ pub fn prepare_go_std_cache(work_dir: &Path, env: &EnvMap) -> Result<PathBuf, St
         .map_err(|e| format!("Failed to create go probe temp dir: {}", e))?;
     let probe_src = probe_dir.path().join("main.go");
     let probe_out = probe_dir.path().join(format!("probe{}", exe_suffix()));
-    let go_src = "package main\nimport (\n\t_ \"bufio\"\n\t_ \"bytes\"\n\t_ \"container/heap\"\n\t_ \"crypto/sha256\"\n\t_ \"encoding/binary\"\n\t_ \"encoding/hex\"\n\t_ \"fmt\"\n\t_ \"io\"\n\t_ \"math\"\n\t_ \"net\"\n\t_ \"net/http\"\n\t_ \"os\"\n\t_ \"regexp\"\n\t_ \"runtime\"\n\t_ \"sort\"\n\t_ \"strconv\"\n\t_ \"strings\"\n\t_ \"sync\"\n\t_ \"sync/atomic\"\n\t_ \"time\"\n)\nfunc main() {}\n";
+    let go_src = "package main\nimport (\n\t_ \"bufio\"\n\t_ \"bytes\"\n\t_ \"container/heap\"\n\t_ \"encoding/binary\"\n\t_ \"fmt\"\n\t_ \"io\"\n\t_ \"math\"\n\t_ \"net\"\n\t_ \"os\"\n\t_ \"runtime\"\n\t_ \"sort\"\n\t_ \"strconv\"\n\t_ \"strings\"\n\t_ \"sync\"\n\t_ \"sync/atomic\"\n\t_ \"time\"\n)\nfunc main() {}\n";
     fs::write(&probe_src, go_src)
         .map_err(|e| format!("Failed to write {}: {}", probe_src.display(), e))?;
 

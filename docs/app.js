@@ -1,24 +1,86 @@
 (() => {
-  const LANG_COLORS = {
-    fero: "var(--fero)",
-    rust: "var(--rust)",
-    go: "var(--go)",
-    cpp: "var(--cpp)",
-    node: "var(--node)",
-    java: "var(--java)",
+  const LANG_VAR = {
+    fero: "--fero",
+    rust: "--rust",
+    go: "--go",
+    cpp: "--cpp",
+    node: "--node",
+    java: "--java",
   };
 
+  const CAT_ORDER = ["cpu", "memory", "concurrency", "io"];
   const CAT_LABELS = {
     cpu: "CPU Compute",
     memory: "Memory & Data",
     concurrency: "Concurrency",
     io: "I/O Intensive",
   };
+  const CAT_SHORT = {
+    cpu: "CPU",
+    memory: "Memory",
+    concurrency: "Concurrency",
+    io: "I/O",
+  };
+
+  const METRIC_INFO = {
+    median_ms: {
+      label: "Execution Time",
+      unit: "ms",
+      hint: "Lower is better · Median wall time across 5 runs (verified by identical checksum)",
+      overallTitle: "Overall Execution Speed Relative to Fero",
+      overallDesc: "Geometric mean of execution time vs Fero (> 1.00× means Fero runs faster).",
+      catTitle: "Execution Speed by Category (vs Fero)",
+      betterWord: "faster",
+      worseWord: "faster",
+    },
+    compile_ms: {
+      label: "Compile Time",
+      unit: "ms",
+      hint: "Lower is better · Cold compilation with prebuilt core stdlib baseline",
+      overallTitle: "Overall Compile Speed Relative to Fero",
+      overallDesc: "Geometric mean of cold compile time vs Fero (> 1.00× means Fero compiles faster; JIT excluded).",
+      catTitle: "Compile Speed by Category (vs Fero)",
+      betterWord: "faster to compile",
+      worseWord: "faster to compile",
+    },
+    peak_rss_mb: {
+      label: "Peak Memory",
+      unit: "MB",
+      hint: "Lower is better · Median peak resident set size (RSS) across timed runs",
+      overallTitle: "Overall Memory Efficiency Relative to Fero",
+      overallDesc: "Geometric mean of peak RSS vs Fero (> 1.00× means the other language uses more RAM than Fero).",
+      catTitle: "Peak Memory by Category (vs Fero)",
+      betterWord: "less memory",
+      worseWord: "less memory",
+    },
+    binary_kb: {
+      label: "Binary Size",
+      unit: "KB",
+      hint: "Lower is better · Stripped executable size (Node.js/Java report script/bytecode size)",
+      overallTitle: "Overall Binary Size Relative to Fero",
+      overallDesc: "Geometric mean of artifact size vs Fero (> 1.00× means larger than Fero).",
+      catTitle: "Binary Size by Category (vs Fero)",
+      betterWord: "smaller",
+      worseWord: "smaller",
+    },
+  };
 
   let data = null;
   let activeCat = "all";
   let activeMetric = "median_ms";
   let activeScale = "linear";
+  let sortCol = null;
+  let sortAsc = true;
+  let overallChart = null;
+  let categoryChart = null;
+
+  function cssVar(name) {
+    return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || "#888";
+  }
+
+  function langColor(lang) {
+    return cssVar(LANG_VAR[lang] || "--accent");
+  }
 
   // Theme selector (auto / light / dark, shared across fero-lang.github.io)
   function applyTheme(mode) {
@@ -30,6 +92,7 @@
     }
     const sel = document.getElementById("theme-select");
     if (sel) sel.value = mode;
+    if (data) renderAll();
   }
   applyTheme(localStorage.getItem("fero-theme") || "auto");
   const themeSel = document.getElementById("theme-select");
@@ -41,43 +104,116 @@
       applyTheme(mode);
     });
   }
+  if (window.matchMedia) {
+    window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
+      if (!localStorage.getItem("fero-theme") && data) renderAll();
+    });
+  }
+
+  function escapeHtml(s) {
+    return String(s)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
 
   function fmtVal(metric, val) {
     if (val === null || val === undefined) return "—";
     if (metric === "median_ms") return val < 10 ? `${val.toFixed(2)} ms` : `${val.toFixed(1)} ms`;
-    if (metric === "ratio") return `${val.toFixed(2)}×`;
     if (metric === "peak_rss_mb") return `${val.toFixed(1)} MB`;
-    if (metric === "compile_ms") return val === 0 ? "JIT (0 ms)" : `${val.toFixed(0)} ms`;
-    if (metric === "binary_kb") return val >= 1024 ? `${(val / 1024).toFixed(2)} MB` : `${val.toFixed(0)} KB`;
+    if (metric === "compile_ms") {
+      if (val === 0) return "JIT";
+      return val >= 1000 ? `${(val / 1000).toFixed(2)} s` : `${val.toFixed(0)} ms`;
+    }
+    if (metric === "binary_kb") {
+      return val >= 1024 ? `${(val / 1024).toFixed(2)} MB` : `${val.toFixed(0)} KB`;
+    }
     return String(val);
   }
 
   function metricOf(bench, lang, metric) {
     const r = bench.results[lang];
     if (!r || r.error) return null;
-    if (metric === "ratio") {
-      const f = bench.results.fero;
-      if (!f || !f.median_ms || !r.median_ms) return null;
-      return r.median_ms / f.median_ms;
+    const v = r[metric];
+    if (v === null || v === undefined) return null;
+    return v;
+  }
+
+  function geomean(xs) {
+    if (!xs.length) return null;
+    const sumLog = xs.reduce((acc, x) => acc + Math.log(x), 0);
+    return Math.exp(sumLog / xs.length);
+  }
+
+  function medianNum(xs) {
+    if (!xs.length) return null;
+    const s = xs.slice().sort((a, b) => a - b);
+    const mid = Math.floor(s.length / 2);
+    return s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
+  }
+
+  // Computes geometric mean ratio (other / fero; >1 means Fero is better)
+  // and aggregate stat for ANY metric dynamically on the client.
+  function computeMetricSummary(langs, metric) {
+    const out = {};
+    for (const l of langs) {
+      const ratios = [];
+      const byCat = {};
+      const rawVals = [];
+      let wins = 0;
+      let totalValid = 0;
+
+      for (const b of data.benchmarks) {
+        const fv = metricOf(b, "fero", metric);
+        const lv = metricOf(b, l, metric);
+        if (lv !== null && lv > 0) {
+          rawVals.push(lv);
+          totalValid += 1;
+          const positiveVals = langs
+            .map((x) => metricOf(b, x, metric))
+            .filter((x) => x !== null && x > 0);
+          if (positiveVals.length && lv <= Math.min(...positiveVals) * 1.05) {
+            wins += 1;
+          }
+        }
+        if (fv !== null && fv > 0 && lv !== null && lv > 0) {
+          const ratio = lv / fv;
+          ratios.push(ratio);
+          if (!byCat[b.category]) byCat[b.category] = [];
+          byCat[b.category].push(ratio);
+        }
+      }
+
+      const byCatGeo = {};
+      for (const c of CAT_ORDER) {
+        if (byCat[c] && byCat[c].length) {
+          byCatGeo[c] = geomean(byCat[c]);
+        }
+      }
+      const sumVal = rawVals.reduce((a, b) => a + b, 0);
+      out[l] = {
+        geomean: l === "fero" ? 1.0 : geomean(ratios),
+        byCat: byCatGeo,
+        sum: rawVals.length ? sumVal : null,
+        median: medianNum(rawVals),
+        count: totalValid,
+        wins,
+      };
     }
-    return r[metric] ?? null;
+    return out;
   }
 
   function ratioBadge(otherVal, feroVal, isFero, metric) {
     if (isFero) return `<span class="ratio-badge ratio-base">1.00×</span>`;
-    if (!otherVal || !feroVal) return "";
+    if (!otherVal || otherVal <= 0 || !feroVal || feroVal <= 0) return "";
     const ratio = otherVal / feroVal;
-    const isMem = metric === "peak_rss_mb";
-    if (ratio >= 1.0) {
-      const tip = isMem
-        ? `Uses ${ratio.toFixed(2)}× more memory than Fero`
-        : `Fero is ${ratio.toFixed(2)}× faster`;
-      return `<span class="ratio-badge ratio-win" title="${tip}">${ratio.toFixed(2)}×</span>`;
-    }
-    const tip = isMem
-      ? `Uses ${(1 / ratio).toFixed(2)}× less memory than Fero`
-      : `Fero is ${(1 / ratio).toFixed(2)}× slower`;
-    return `<span class="ratio-badge ratio-lose" title="${tip}">${ratio.toFixed(2)}×</span>`;
+    const cls = ratio >= 1.0 ? "ratio-win" : "ratio-lose";
+    const info = METRIC_INFO[metric];
+    const tip = ratio >= 1.0
+      ? `Fero is ${ratio.toFixed(2)}× ${info.betterWord}`
+      : `Other is ${(1 / ratio).toFixed(2)}× ${info.worseWord}`;
+    return `<span class="ratio-badge ${cls}" title="${tip}">${ratio.toFixed(2)}×</span>`;
   }
 
   function renderEnv(meta) {
@@ -86,7 +222,7 @@
     const dt = meta.timestamp ? new Date(meta.timestamp).toLocaleString() : "—";
     const cores = m.physical_cores
       ? `${m.physical_cores}C / ${m.logical_cores || meta.cores || "?"}T`
-      : `${m.logical_cores || meta.cores || "?"} threads`;
+      : `${m.logical_cores || meta.cores || "?"}T`;
     const cacheParts = [];
     if (m.l2_cache_kb) cacheParts.push(`L2 ${(m.l2_cache_kb / 1024).toFixed(0)} MB`);
     if (m.l3_cache_kb) cacheParts.push(`L3 ${(m.l3_cache_kb / 1024).toFixed(0)} MB`);
@@ -96,7 +232,7 @@
       cacheParts.length ? `<span><strong>Cache:</strong> ${escapeHtml(cacheParts.join(" / "))}</span>` : "",
       (m.ram_gb || meta.ram_gb) ? `<span><strong>RAM:</strong> ${m.ram_gb || meta.ram_gb} GB</span>` : "",
       `<span><strong>OS:</strong> ${escapeHtml(meta.os || m.os || "Unknown")}</span>`,
-      `<span><strong>Methodology:</strong> ${meta.warmup || 1} warmup + ${meta.runs || 5} timed runs (median)</span>`,
+      `<span><strong>Runs:</strong> ${meta.warmup || 1} warmup + ${meta.runs || 5} timed</span>`,
       `<span><strong>Updated:</strong> ${escapeHtml(dt)}</span>`,
     ].filter(Boolean).join("");
   }
@@ -104,49 +240,82 @@
   function renderLegend(langs, meta) {
     const el = document.getElementById("legend");
     el.innerHTML = langs.map((l) =>
-      `<span class="legend-item"><span class="lang-dot" style="background:${LANG_COLORS[l]}"></span>${escapeHtml(meta.languages[l].label)}</span>`
+      `<span class="legend-item"><span class="lang-dot" style="background:var(${LANG_VAR[l]})"></span>${escapeHtml(meta.languages[l].label)}</span>`
     ).join("");
   }
 
-  function renderSummary(langs, meta, summary) {
+  function fmtAggStat(metric, st) {
+    if (!st || st.count === 0) return metric === "compile_ms" ? "JIT (no AOT step)" : "No data";
+    if (metric === "compile_ms") return `Total ${fmtVal("compile_ms", st.sum)} (${st.count} builds)`;
+    if (metric === "peak_rss_mb") return `Median ${fmtVal("peak_rss_mb", st.median)}`;
+    if (metric === "binary_kb") return `Median ${fmtVal("binary_kb", st.median)}`;
+    return `Total ${st.sum >= 1000 ? (st.sum / 1000).toFixed(2) + " s" : st.sum.toFixed(0) + " ms"}`;
+  }
+
+  function renderSummary(langs, meta, msum) {
     const el = document.getElementById("summary-grid");
+    const info = METRIC_INFO[activeMetric];
     const cards = [];
 
-    // Fero baseline card
-    const feroWins = data.benchmarks.filter((b) => {
-      const fr = b.results.fero;
-      if (!fr || !fr.median_ms) return false;
-      const fastest = Math.min(...langs.map((l) => b.results[l]?.median_ms || Infinity));
-      return fr.median_ms <= fastest * 1.05;
-    }).length;
+    const fs = msum.fero;
+    const feroSub = activeMetric === "compile_ms"
+      ? `Total <strong>${fmtVal("compile_ms", fs.sum)}</strong> across ${fs.count} cold builds`
+      : activeMetric === "peak_rss_mb"
+        ? `Median <strong>${fmtVal("peak_rss_mb", fs.median)}</strong> · Top-tier ${fs.wins}/${fs.count}`
+        : activeMetric === "binary_kb"
+          ? `Median <strong>${fmtVal("binary_kb", fs.median)}</strong> stripped binary`
+          : `Top-tier (≤5%) on <strong>${fs.wins}/${data.benchmarks.length}</strong> tests`;
+
     cards.push(`
       <div class="kpi-card highlight">
         <div class="kpi-head">
-          <span><span class="lang-dot" style="background:${LANG_COLORS.fero}"></span>Fero Baseline</span>
-          <span>${data.benchmarks.length} scenarios</span>
+          <span><span class="lang-dot" style="background:var(--fero)"></span>Fero</span>
+          <span>baseline</span>
         </div>
         <div class="kpi-val" style="color:var(--fero)">1.00×</div>
-        <div class="kpi-sub">Top-tier (within 5% of fastest) on ${feroWins}/${data.benchmarks.length} tests</div>
+        <div class="kpi-sub">${feroSub}</div>
       </div>
     `);
 
     for (const l of langs) {
       if (l === "fero") continue;
-      const s = summary[l] || {};
-      const g = s.geomean_vs_fero;
-      const faster = g && g >= 1.0;
-      const valText = g ? `${g.toFixed(2)}×` : "—";
-      const desc = !g
-        ? "No data"
-        : faster
-          ? `Fero is <strong>${g.toFixed(2)}× faster</strong> (geomean)`
-          : `${meta.languages[l].label} is <strong>${(1 / g).toFixed(2)}× faster</strong> (geomean)`;
+      const st = msum[l];
+      const g = st.geomean;
+      const label = meta.languages[l].label;
+      let valText = "—";
+      let color = "var(--muted)";
+      let desc = fmtAggStat(activeMetric, st);
+
+      if (g !== null) {
+        valText = `${g.toFixed(2)}×`;
+        const feroBetter = g >= 1.0;
+        color = feroBetter ? "var(--win)" : "var(--lose)";
+        if (activeMetric === "compile_ms") {
+          desc = feroBetter
+            ? `Fero <strong>${g.toFixed(2)}× faster</strong> · ${fmtVal("compile_ms", st.sum)} total`
+            : `${label} <strong>${(1 / g).toFixed(2)}× faster</strong> · ${fmtVal("compile_ms", st.sum)} total`;
+        } else if (activeMetric === "peak_rss_mb") {
+          desc = feroBetter
+            ? `Uses <strong>${g.toFixed(2)}× more</strong> RAM · med ${fmtVal("peak_rss_mb", st.median)}`
+            : `Uses <strong>${(1 / g).toFixed(2)}× less</strong> RAM · med ${fmtVal("peak_rss_mb", st.median)}`;
+        } else if (activeMetric === "binary_kb") {
+          const note = l === "node" ? "script" : l === "java" ? ".class" : "med " + fmtVal("binary_kb", st.median);
+          desc = feroBetter
+            ? `<strong>${g.toFixed(2)}× larger</strong> · ${note}`
+            : `<strong>${(1 / g).toFixed(2)}× smaller</strong> · ${note}`;
+        } else {
+          desc = feroBetter
+            ? `Fero is <strong>${g.toFixed(2)}× faster</strong> (geomean)`
+            : `${label} is <strong>${(1 / g).toFixed(2)}× faster</strong> (geomean)`;
+        }
+      }
+
       cards.push(`
         <div class="kpi-card">
           <div class="kpi-head">
-            <span><span class="lang-dot" style="background:${LANG_COLORS[l]}"></span>Fero vs ${escapeHtml(meta.languages[l].label)}</span>
+            <span><span class="lang-dot" style="background:var(${LANG_VAR[l]})"></span>vs ${escapeHtml(label)}</span>
           </div>
-          <div class="kpi-val" style="color:${faster ? "var(--win)" : "var(--lose)"}">${valText}</div>
+          <div class="kpi-val" style="color:${color}">${valText}</div>
           <div class="kpi-sub">${desc}</div>
         </div>
       `);
@@ -154,30 +323,244 @@
     el.innerHTML = cards.join("");
   }
 
-  function renderGeomeanChart(langs, meta, summary) {
-    const el = document.getElementById("geomean-chart");
-    const vals = langs.map((l) => summary[l]?.geomean_vs_fero || 0);
+  // Custom inline Chart.js plugin: draws 1.00x vertical baseline + value labels at bar tips.
+  const overallOverlayPlugin = {
+    id: "overallOverlay",
+    afterDatasetsDraw(chart) {
+      const { ctx, scales, chartArea } = chart;
+      if (!scales.x || !scales.y) return;
+      // Dashed reference line at 1.00x
+      const x1 = scales.x.getPixelForValue(1.0);
+      if (x1 >= chartArea.left && x1 <= chartArea.right) {
+        ctx.save();
+        ctx.strokeStyle = cssVar("--fero");
+        ctx.lineWidth = 1.5;
+        ctx.setLineDash([4, 4]);
+        ctx.beginPath();
+        ctx.moveTo(x1, chartArea.top);
+        ctx.lineTo(x1, chartArea.bottom);
+        ctx.stroke();
+        ctx.restore();
+      }
+      // Value labels at end of each bar
+      const meta = chart.getDatasetMeta(0);
+      const ds = chart.data.datasets[0];
+      ctx.save();
+      ctx.font = "600 12px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace";
+      ctx.fillStyle = cssVar("--fg");
+      ctx.textBaseline = "middle";
+      meta.data.forEach((bar, idx) => {
+        const v = ds.data[idx];
+        const txt = v === null || v === undefined ? "JIT" : (v < 0.01 ? `${v.toFixed(3)}×` : `${v.toFixed(2)}×`);
+        const rawX = v === null || v === undefined || !Number.isFinite(bar.x) ? chartArea.left + 8 : bar.x + 6;
+        const xPos = Math.max(chartArea.left + 6, Math.min(rawX, chartArea.right - 48));
+        ctx.fillText(txt, xPos, bar.y);
+      });
+      ctx.restore();
+    },
+  };
+
+  function renderFallbackBars(containerId, langs, meta, msum) {
+    const el = document.getElementById(containerId);
+    const vals = langs.map((l) => msum[l]?.geomean || 0);
     const maxV = Math.max(1.5, ...vals);
+    el.hidden = false;
     el.innerHTML = langs.map((l) => {
-      const g = summary[l]?.geomean_vs_fero;
+      const g = msum[l]?.geomean;
       const pct = g ? Math.max(2, (g / maxV) * 100) : 0;
       const isFero = l === "fero";
       const label = meta.languages[l].label;
-      const cats = summary[l]?.by_category_vs_fero || {};
-      const tip = Object.entries(cats).map(([k, v]) => `${CAT_LABELS[k] || k}: ${v?.toFixed(2)}×`).join(" · ");
       return `
-        <div class="bar-row" title="${escapeHtml(tip)}">
+        <div class="bar-row">
           <div class="bar-label ${isFero ? "is-fero" : ""}">${escapeHtml(label)}</div>
           <div class="bar-track">
-            <div class="bar-fill ${isFero ? "is-fero" : ""}" style="width:${pct.toFixed(1)}%;background:${LANG_COLORS[l]}"></div>
+            <div class="bar-fill ${isFero ? "is-fero" : ""}" style="width:${pct.toFixed(1)}%;background:var(${LANG_VAR[l]})"></div>
           </div>
-          <div class="bar-metric">
-            ${g ? g.toFixed(2) + "×" : "—"}
-            ${isFero ? `<span class="ratio-badge ratio-base">base</span>` : g >= 1 ? `<span class="ratio-badge ratio-win">Fero faster</span>` : `<span class="ratio-badge ratio-lose">${escapeHtml(label)} faster</span>`}
-          </div>
+          <div class="bar-metric">${g ? g.toFixed(2) + "×" : "JIT"}</div>
         </div>
       `;
     }).join("");
+  }
+
+  function renderOverviewCharts(langs, meta, msum) {
+    const info = METRIC_INFO[activeMetric];
+    document.getElementById("metric-hint").textContent = info.hint;
+    document.getElementById("overall-title").textContent = info.overallTitle;
+    document.getElementById("overall-desc").textContent = info.overallDesc;
+    document.getElementById("category-title").textContent = info.catTitle;
+
+    const overallCanvas = document.getElementById("overall-canvas");
+    const catCanvas = document.getElementById("category-canvas");
+    const overallFallback = document.getElementById("overall-fallback");
+    const catFallback = document.getElementById("category-fallback");
+
+    if (typeof window.Chart === "undefined") {
+      overallCanvas.hidden = true;
+      catCanvas.hidden = true;
+      renderFallbackBars("overall-fallback", langs, meta, msum);
+      catFallback.hidden = false;
+      catFallback.innerHTML = `<p style="color:var(--muted);font-size:13px">Chart.js unavailable offline.</p>`;
+      return;
+    }
+
+    overallCanvas.hidden = false;
+    catCanvas.hidden = false;
+    overallFallback.hidden = true;
+    catFallback.hidden = true;
+
+    const fg = cssVar("--fg");
+    const muted = cssVar("--muted");
+    const grid = cssVar("--grid");
+
+    // 1. Overall Horizontal Bar Chart
+    const labels = langs.map((l) => meta.languages[l].label);
+    const values = langs.map((l) => msum[l]?.geomean ?? null);
+    const colors = langs.map((l) => langColor(l));
+    const posOverall = values.filter((v) => v !== null && v > 0);
+    const maxOverall = Math.max(1.5, ...posOverall);
+    const minOverall = Math.min(1.0, ...posOverall);
+    const useOverallLog = maxOverall >= 10 || minOverall < 0.1;
+    const logMinOverall = Math.pow(10, Math.floor(Math.log10(Math.max(minOverall, 0.001))));
+    const fmtTick = (v) => {
+      const n = Number(v);
+      if (n >= 10) return `${n.toFixed(0)}×`;
+      if (n >= 1) return `${n.toFixed(1).replace(/\.0$/, "")}×`;
+      return `${n}×`;
+    };
+
+    if (overallChart) overallChart.destroy();
+    overallChart = new Chart(overallCanvas.getContext("2d"), {
+      type: "bar",
+      data: {
+        labels,
+        datasets: [
+          {
+            label: "Ratio vs Fero",
+            data: values,
+            backgroundColor: colors,
+            borderRadius: 5,
+            barPercentage: 0.72,
+          },
+        ],
+      },
+      options: {
+        indexAxis: "y",
+        responsive: true,
+        maintainAspectRatio: false,
+        animation: { duration: 280 },
+        layout: { padding: { right: 56 } },
+        plugins: {
+          legend: { display: false },
+          tooltip: {
+            callbacks: {
+              label(ctx) {
+                const l = langs[ctx.dataIndex];
+                const st = msum[l];
+                if (!st || st.geomean === null) return ` ${meta.languages[l].label}: JIT / N/A`;
+                const agg = fmtAggStat(activeMetric, st);
+                return ` ${st.geomean.toFixed(2)}× vs Fero (${agg})`;
+              },
+            },
+          },
+        },
+        scales: {
+          x: {
+            type: useOverallLog ? "logarithmic" : "linear",
+            min: useOverallLog ? logMinOverall : 0,
+            suggestedMax: useOverallLog ? undefined : maxOverall * 1.15,
+            grid: { color: grid },
+            ticks: {
+              color: muted,
+              callback: fmtTick,
+            },
+          },
+          y: {
+            grid: { display: false },
+            ticks: {
+              color: fg,
+              font: { weight: "600", size: 12.5 },
+            },
+          },
+        },
+      },
+      plugins: [overallOverlayPlugin],
+    });
+
+    // 2. Category Breakdown Grouped Bar Chart
+    const activeLangs = langs.filter((l) => msum[l]?.geomean !== null);
+    const allCatVals = [];
+    for (const l of activeLangs) {
+      for (const c of CAT_ORDER) {
+        const v = msum[l]?.byCat?.[c];
+        if (v && v > 0) allCatVals.push(v);
+      }
+    }
+    const maxCat = Math.max(1.5, ...allCatVals);
+    const minCat = Math.min(1.0, ...allCatVals);
+    const useCatLog = maxCat >= 8 || minCat < 0.1;
+    const logMinCat = Math.pow(10, Math.floor(Math.log10(Math.max(minCat, 0.001))));
+
+    const catDatasets = activeLangs.map((l) => ({
+      label: meta.languages[l].label,
+      data: CAT_ORDER.map((c) => {
+        const v = msum[l]?.byCat?.[c];
+        return v ? Number(v.toFixed(3)) : null;
+      }),
+      backgroundColor: langColor(l),
+      borderRadius: 4,
+    }));
+
+    if (categoryChart) categoryChart.destroy();
+    categoryChart = new Chart(catCanvas.getContext("2d"), {
+      type: "bar",
+      data: {
+        labels: CAT_ORDER.map((c) => CAT_SHORT[c]),
+        datasets: catDatasets,
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        animation: { duration: 280 },
+        plugins: {
+          legend: {
+            position: "bottom",
+            labels: {
+              color: muted,
+              boxWidth: 10,
+              boxHeight: 10,
+              usePointStyle: true,
+              pointStyle: "circle",
+              padding: 12,
+              font: { size: 11.5 },
+            },
+          },
+          tooltip: {
+            callbacks: {
+              label(ctx) {
+                const v = ctx.parsed.y;
+                if (v === null || v === undefined) return "";
+                return ` ${ctx.dataset.label}: ${v.toFixed(2)}× vs Fero`;
+              },
+            },
+          },
+        },
+        scales: {
+          x: {
+            grid: { display: false },
+            ticks: { color: fg, font: { weight: "600", size: 12 } },
+          },
+          y: {
+            type: useCatLog ? "logarithmic" : "linear",
+            min: useCatLog ? logMinCat : 0,
+            grid: { color: grid },
+            ticks: {
+              color: muted,
+              callback: fmtTick,
+            },
+          },
+        },
+      },
+    });
   }
 
   function filteredBenchmarks() {
@@ -206,14 +589,14 @@
         const v = metricOf(b, l, activeMetric);
         const isFero = l === "fero";
         const pct = scalePct(v, maxVal);
-        const badge = (activeMetric === "median_ms" || activeMetric === "peak_rss_mb")
-          ? ratioBadge(v, feroBase, isFero, activeMetric)
-          : "";
+        const badge = ratioBadge(v, feroBase, isFero, activeMetric);
         return `
           <div class="bar-row">
-            <div class="bar-label ${isFero ? "is-fero" : ""}">${escapeHtml(meta.languages[l].label)}</div>
+            <div class="bar-label ${isFero ? "is-fero" : ""}">
+              <span class="lang-dot" style="background:var(${LANG_VAR[l]})"></span>${escapeHtml(meta.languages[l].label)}
+            </div>
             <div class="bar-track">
-              <div class="bar-fill ${isFero ? "is-fero" : ""}" style="width:${pct.toFixed(1)}%;background:${LANG_COLORS[l]}"></div>
+              <div class="bar-fill ${isFero ? "is-fero" : ""}" style="width:${pct.toFixed(1)}%;background:var(${LANG_VAR[l]})"></div>
             </div>
             <div class="bar-metric">${fmtVal(activeMetric, v)}${badge}</div>
           </div>
@@ -226,7 +609,7 @@
               <h3>${escapeHtml(b.name)}</h3>
               <p class="bench-desc">${escapeHtml(b.description)}</p>
             </div>
-            <span class="cat-pill">${escapeHtml(CAT_LABELS[b.category] || b.category)}</span>
+            <span class="cat-pill">${escapeHtml(CAT_SHORT[b.category] || b.category)}</span>
           </div>
           ${rows}
         </article>
@@ -236,45 +619,69 @@
 
   function renderTable(langs, meta) {
     const tbl = document.getElementById("results-table");
-    const list = filteredBenchmarks();
+    const info = METRIC_INFO[activeMetric];
+    document.getElementById("table-title").textContent = `Detailed Results — ${info.label}`;
+
+    let list = filteredBenchmarks().slice();
+    if (sortCol) {
+      list.sort((a, b) => {
+        let av;
+        let bv;
+        if (sortCol === "_name") {
+          av = a.name;
+          bv = b.name;
+          return sortAsc ? av.localeCompare(bv) : bv.localeCompare(av);
+        }
+        if (sortCol === "_cat") {
+          av = a.category;
+          bv = b.category;
+          return sortAsc ? av.localeCompare(bv) : bv.localeCompare(av);
+        }
+        av = metricOf(a, sortCol, activeMetric);
+        bv = metricOf(b, sortCol, activeMetric);
+        const na = av === null || av <= 0 ? Infinity : av;
+        const nb = bv === null || bv <= 0 ? Infinity : bv;
+        return sortAsc ? na - nb : nb - na;
+      });
+    }
+
+    const thCls = (key) => sortCol === key ? (sortAsc ? "sorted" : "sorted desc") : "";
     const thead = `
       <thead>
         <tr>
-          <th>Benchmark</th>
-          <th>Category</th>
-          ${langs.map((l) => `<th><span class="lang-dot" style="background:${LANG_COLORS[l]}"></span>${escapeHtml(meta.languages[l].label)}</th>`).join("")}
+          <th data-sort="_name" class="${thCls("_name")}">Benchmark</th>
+          <th data-sort="_cat" class="${thCls("_cat")}">Category</th>
+          ${langs.map((l) => `<th data-sort="${l}" class="${thCls(l)}"><span class="lang-dot" style="background:var(${LANG_VAR[l]})"></span>${escapeHtml(meta.languages[l].label)}</th>`).join("")}
         </tr>
       </thead>
     `;
     const tbody = list.map((b) => {
-      const feroMs = b.results.fero?.median_ms;
-      const best = Math.min(...langs.map((l) => {
-        const v = metricOf(b, l, activeMetric);
-        return v !== null && v > 0 ? v : Infinity;
-      }));
+      const feroVal = metricOf(b, "fero", activeMetric);
+      const positiveVals = langs
+        .map((l) => metricOf(b, l, activeMetric))
+        .filter((v) => v !== null && v > 0);
+      const best = positiveVals.length ? Math.min(...positiveVals) : Infinity;
+
       const cols = langs.map((l) => {
         const r = b.results[l];
         if (!r || r.error) return `<td class="mono">—</td>`;
         const v = metricOf(b, l, activeMetric);
-        const isFastest = v !== null && v > 0 && v <= best * 1.001;
-        const cls = ["mono", l === "fero" ? "fero-col" : "", isFastest ? "fastest" : ""].filter(Boolean).join(" ");
+        const isBest = v !== null && v > 0 && v <= best * 1.001;
+        const cls = ["mono", l === "fero" ? "fero-col" : "", isBest ? "fastest" : ""].filter(Boolean).join(" ");
         let sub = "";
         if (activeMetric === "median_ms") {
-          const ratioStr = l === "fero" ? "1.00×" : (feroMs ? `${(r.median_ms / feroMs).toFixed(2)}×` : "");
+          const ratioStr = l === "fero" ? "1.00×" : (feroVal ? `${(r.median_ms / feroVal).toFixed(2)}×` : "");
           sub = `<span class="sub-num">±${r.stddev_ms.toFixed(1)} · ${ratioStr}</span>`;
-        } else if (activeMetric === "peak_rss_mb") {
-          const feroMem = b.results.fero?.peak_rss_mb;
-          if (v && feroMem) {
-            const ratioStr = l === "fero" ? "1.00×" : `${(v / feroMem).toFixed(2)}×`;
-            sub = `<span class="sub-num">${ratioStr}</span>`;
-          }
+        } else if (v !== null && v > 0 && feroVal && feroVal > 0) {
+          const ratioStr = l === "fero" ? "1.00×" : `${(v / feroVal).toFixed(2)}×`;
+          sub = `<span class="sub-num">${ratioStr}</span>`;
         }
         return `<td class="${cls}">${fmtVal(activeMetric, v)}${sub}</td>`;
       }).join("");
       return `
         <tr>
           <td><strong>${escapeHtml(b.name)}</strong><span class="sub-num">${escapeHtml(b.id)}</span></td>
-          <td><span class="cat-pill">${escapeHtml(CAT_LABELS[b.category] || b.category)}</span></td>
+          <td><span class="cat-pill">${escapeHtml(CAT_SHORT[b.category] || b.category)}</span></td>
           ${cols}
         </tr>
       `;
@@ -292,7 +699,7 @@
         : "Standard library only";
       return `
         <div class="tc-item">
-          <strong><span class="lang-dot" style="background:${LANG_COLORS[l]}"></span>${escapeHtml(info.label)}</strong>
+          <strong><span class="lang-dot" style="background:var(${LANG_VAR[l]})"></span>${escapeHtml(info.label)}</strong>
           <code>${escapeHtml(info.version || "—")}</code>
           <code>Flags: ${escapeHtml(info.flags || "—")}</code>
           <code>Libraries: ${libsHtml}</code>
@@ -304,21 +711,14 @@
   function renderAll() {
     if (!data) return;
     const langs = Object.keys(data.meta.languages);
+    const msum = computeMetricSummary(langs, activeMetric);
     renderEnv(data.meta);
     renderLegend(langs, data.meta);
-    renderSummary(langs, data.meta, data.summary || {});
-    renderGeomeanChart(langs, data.meta, data.summary || {});
+    renderSummary(langs, data.meta, msum);
+    renderOverviewCharts(langs, data.meta, msum);
     renderCharts(langs, data.meta);
     renderTable(langs, data.meta);
     renderToolchains(langs, data.meta);
-  }
-
-  function escapeHtml(s) {
-    return String(s)
-      .replace(/&/g, "&amp;")
-      .replace(/</g, "&lt;")
-      .replace(/>/g, "&gt;")
-      .replace(/"/g, "&quot;");
   }
 
   async function loadReport(relPath) {
@@ -332,22 +732,49 @@
   }
 
   async function init() {
-    // Bind controls
+    // Top-level Metric pills
+    document.getElementById("metric-tabs").addEventListener("click", (ev) => {
+      const btn = ev.target.closest(".metric-pill");
+      if (!btn) return;
+      document.querySelectorAll(".metric-pill").forEach((b) => {
+        b.classList.remove("active");
+        b.setAttribute("aria-selected", "false");
+      });
+      btn.classList.add("active");
+      btn.setAttribute("aria-selected", "true");
+      activeMetric = btn.dataset.metric;
+      renderAll();
+    });
+
+    // Category filter tabs
     document.getElementById("category-tabs").addEventListener("click", (ev) => {
       const btn = ev.target.closest(".tab");
-      if (!btn) return;
+      if (!btn || !data) return;
       document.querySelectorAll(".tab").forEach((b) => b.classList.remove("active"));
       btn.classList.add("active");
       activeCat = btn.dataset.cat;
-      renderAll();
+      renderCharts(Object.keys(data.meta.languages), data.meta);
+      renderTable(Object.keys(data.meta.languages), data.meta);
     });
-    document.getElementById("metric-select").addEventListener("change", (ev) => {
-      activeMetric = ev.target.value;
-      renderAll();
-    });
+
+    // Bar scale toggle
     document.getElementById("scale-select").addEventListener("change", (ev) => {
       activeScale = ev.target.value;
-      renderAll();
+      if (data) renderCharts(Object.keys(data.meta.languages), data.meta);
+    });
+
+    // Table column sorting
+    document.getElementById("results-table").addEventListener("click", (ev) => {
+      const th = ev.target.closest("th[data-sort]");
+      if (!th || !data) return;
+      const key = th.dataset.sort;
+      if (sortCol === key) {
+        sortAsc = !sortAsc;
+      } else {
+        sortCol = key;
+        sortAsc = true;
+      }
+      renderTable(Object.keys(data.meta.languages), data.meta);
     });
 
     const histBar = document.getElementById("history-bar");
@@ -421,9 +848,9 @@
         if (allRuns.length > 0) {
           const versions = [...new Set(allRuns.map((r) => r.fero_version).filter(Boolean))];
           const platforms = [...new Set(allRuns.map((r) => r.platform).filter(Boolean))];
-          verSel.innerHTML = `<option value="all">All versions (${versions.length})</option>` +
+          verSel.innerHTML = `<option value="all">All (${versions.length})</option>` +
             versions.map((v) => `<option value="${escapeHtml(v)}">${escapeHtml(fmtVersion(v))}</option>`).join("");
-          platSel.innerHTML = `<option value="all">All platforms (${platforms.length})</option>` +
+          platSel.innerHTML = `<option value="all">All (${platforms.length})</option>` +
             platforms.map((p) => `<option value="${escapeHtml(p)}">${escapeHtml(p)}</option>`).join("");
           verSel.addEventListener("change", () => applyRunFilters(true));
           platSel.addEventListener("change", () => applyRunFilters(true));
