@@ -8,7 +8,7 @@ use std::{
 use crate::{
     config::{BenchDef, LANG_ORDER, exe_suffix},
     report::LibraryEntry,
-    sys::{EnvMap, is_msvc, run_output},
+    sys::{EnvMap, copy_dir_all, is_msvc, run_output},
 };
 
 pub struct CompileArtifact {
@@ -45,6 +45,107 @@ fn openssl_prefix(env: &EnvMap) -> Option<PathBuf> {
     None
 }
 
+/// Builds a clean `FERO_CACHE` containing ONLY precompiled `std`
+/// (matching Rust/C++/Java prebuilt stdlib).
+pub fn prepare_fero_std_cache(
+    fero_bin: &str,
+    work_dir: &Path,
+    env: &EnvMap,
+) -> Result<PathBuf, String> {
+    fs::create_dir_all(work_dir)
+        .map_err(|e| format!("Failed to create {}: {}", work_dir.display(), e))?;
+    let base = work_dir.join("fero-std-cache");
+    if base.exists() {
+        let _ = fs::remove_dir_all(&base);
+    }
+    fs::create_dir_all(&base).map_err(|e| format!("Failed to create {}: {}", base.display(), e))?;
+
+    let probe_dir = tempfile::TempDir::new_in(work_dir)
+        .map_err(|e| format!("Failed to create fero probe temp dir: {}", e))?;
+    let probe_src = probe_dir.path().join("main.fr");
+    let probe_out = probe_dir.path().join(format!("probe{}", exe_suffix()));
+    fs::write(&probe_src, "fn main() {}\n")
+        .map_err(|e| format!("Failed to write {}: {}", probe_src.display(), e))?;
+
+    let e = env.with_var("FERO_CACHE", base.to_string_lossy().into_owned());
+    let args = vec![
+        "build".to_string(),
+        "-o".to_string(),
+        probe_out.to_string_lossy().into_owned(),
+        probe_src.to_string_lossy().into_owned(),
+    ];
+    let out = run_output(fero_bin, args.as_slice(), Some(probe_dir.path()), &e)?;
+    if !out.status.success() {
+        return Err(format!(
+            "fero std warmup failed:\n{}\n{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        ));
+    }
+
+    // Keep only precompiled std library artifacts (.lib/.a/.feroh); remove
+    // program cache entries.
+    let entries =
+        fs::read_dir(&base).map_err(|e| format!("Failed to read {}: {}", base.display(), e))?;
+    for entry_res in entries {
+        let entry = match entry_res {
+            Ok(x) => x,
+            Err(_) => continue,
+        };
+        let p = entry.path();
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if p.is_file() {
+            if !(name.ends_with(".lib") || name.ends_with(".a") || name.ends_with(".feroh")) {
+                let _ = fs::remove_file(&p);
+            }
+        } else if p.is_dir() {
+            let _ = fs::remove_dir_all(&p);
+        }
+    }
+
+    Ok(base)
+}
+
+/// Builds a clean `GOCACHE` containing ONLY Go's core stdlib packages that
+/// correspond to Rust/Fero's prebuilt `std` (excluding non-core packages like
+/// `crypto/sha256`, `encoding/hex`, `regexp`, `compress/zlib`, and `net/http`
+/// so those compile cold just as external crates do in Fero/Rust).
+pub fn prepare_go_std_cache(work_dir: &Path, env: &EnvMap) -> Result<PathBuf, String> {
+    fs::create_dir_all(work_dir)
+        .map_err(|e| format!("Failed to create {}: {}", work_dir.display(), e))?;
+    let base = work_dir.join("go-std-cache");
+    if base.exists() {
+        let _ = fs::remove_dir_all(&base);
+    }
+    fs::create_dir_all(&base).map_err(|e| format!("Failed to create {}: {}", base.display(), e))?;
+
+    let probe_dir = tempfile::TempDir::new_in(work_dir)
+        .map_err(|e| format!("Failed to create go probe temp dir: {}", e))?;
+    let probe_src = probe_dir.path().join("main.go");
+    let probe_out = probe_dir.path().join(format!("probe{}", exe_suffix()));
+    let go_src = "package main\nimport (\n\t_ \"bufio\"\n\t_ \"bytes\"\n\t_ \"container/heap\"\n\t_ \"encoding/binary\"\n\t_ \"fmt\"\n\t_ \"io\"\n\t_ \"math\"\n\t_ \"net\"\n\t_ \"os\"\n\t_ \"path/filepath\"\n\t_ \"runtime\"\n\t_ \"slices\"\n\t_ \"sort\"\n\t_ \"strconv\"\n\t_ \"strings\"\n\t_ \"sync\"\n\t_ \"sync/atomic\"\n\t_ \"time\"\n)\nfunc main() {}\n";
+    fs::write(&probe_src, go_src)
+        .map_err(|e| format!("Failed to write {}: {}", probe_src.display(), e))?;
+
+    let e = env.with_var("GOCACHE", base.to_string_lossy().into_owned());
+    let args = vec![
+        "build".to_string(),
+        "-o".to_string(),
+        probe_out.to_string_lossy().into_owned(),
+        probe_src.to_string_lossy().into_owned(),
+    ];
+    let out = run_output("go", args.as_slice(), Some(probe_dir.path()), &e)?;
+    if !out.status.success() {
+        return Err(format!(
+            "go std warmup failed:\n{}\n{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        ));
+    }
+
+    Ok(base)
+}
+
 fn file_size_kb(path: &Path) -> Result<f64, String> {
     let meta =
         fs::metadata(path).map_err(|e| format!("Failed to stat {}: {}", path.display(), e))?;
@@ -59,6 +160,8 @@ pub fn compile_lang(
     fero_bin: &str,
     cpp_cc: Option<&Path>,
     env: &EnvMap,
+    fero_std_cache: Option<&Path>,
+    go_std_cache: Option<&Path>,
 ) -> Result<CompileArtifact, String> {
     let src_dir = bench_dir.join(bench_id);
     let out_dir = build_dir.join(bench_id).join(lang);
@@ -84,7 +187,15 @@ pub fn compile_lang(
                     .map_err(|e| format!("Failed to create prefetch temp dir: {}", e))?;
                 let prefetch_cache = prefetch_dir.path().join("cache");
                 let prefetch_bin = prefetch_dir.path().join(format!("prefetch{}", exe));
-                fs::create_dir_all(&prefetch_cache).map_err(|e| e.to_string())?;
+                if let Some(std_cache) = fero_std_cache {
+                    if std_cache.is_dir() {
+                        copy_dir_all(std_cache, &prefetch_cache)?;
+                    } else {
+                        fs::create_dir_all(&prefetch_cache).map_err(|e| e.to_string())?;
+                    }
+                } else {
+                    fs::create_dir_all(&prefetch_cache).map_err(|e| e.to_string())?;
+                }
                 let ep = env.with_var("FERO_CACHE", prefetch_cache.to_string_lossy().into_owned());
                 let pf_args = vec![
                     "build".to_string(),
@@ -95,9 +206,18 @@ pub fn compile_lang(
                 // `prefetch_dir` is cleaned up automatically on drop.
             }
 
-            // Fresh empty per-benchmark FERO_CACHE (zero precompiled cache).
+            // Fresh per-benchmark FERO_CACHE with only precompiled std (zero
+            // user/third-party crate cache).
             let bench_cache = out_dir.join("fero-cache");
-            fs::create_dir_all(&bench_cache).map_err(|e| e.to_string())?;
+            if let Some(std_cache) = fero_std_cache {
+                if std_cache.is_dir() {
+                    copy_dir_all(std_cache, &bench_cache)?;
+                } else {
+                    fs::create_dir_all(&bench_cache).map_err(|e| e.to_string())?;
+                }
+            } else {
+                fs::create_dir_all(&bench_cache).map_err(|e| e.to_string())?;
+            }
             let e = env.with_var("FERO_CACHE", bench_cache.to_string_lossy().into_owned());
 
             let t0 = Instant::now();
@@ -214,9 +334,16 @@ pub fn compile_lang(
         "go" => {
             let src = src_dir.join("main.go");
             let out_bin = out_dir.join(format!("bench{}", exe));
-            // Fresh empty per-benchmark GOCACHE (zero precompiled cache).
             let bench_gocache = out_dir.join("go-cache");
-            fs::create_dir_all(&bench_gocache).map_err(|e| e.to_string())?;
+            if let Some(std_cache) = go_std_cache {
+                if std_cache.is_dir() {
+                    copy_dir_all(std_cache, &bench_gocache)?;
+                } else {
+                    fs::create_dir_all(&bench_gocache).map_err(|e| e.to_string())?;
+                }
+            } else {
+                fs::create_dir_all(&bench_gocache).map_err(|e| e.to_string())?;
+            }
             let e = env.with_var("GOCACHE", bench_gocache.to_string_lossy().into_owned());
             let args = vec![
                 "build".to_string(),

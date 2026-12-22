@@ -14,7 +14,7 @@ use chrono::Utc;
 use cli::Parser;
 
 use crate::{
-    compiler::{compile_lang, detect_libraries},
+    compiler::{compile_lang, detect_libraries, prepare_fero_std_cache, prepare_go_std_cache},
     config::{BENCHMARKS, BenchDef, LANG_ORDER, WorkspacePaths, lang_flags, lang_label},
     report::{
         BenchEntry, BenchLangResult, LanguageMeta, Meta, OrderedMap, Report, compute_summary,
@@ -112,6 +112,26 @@ fn run_cli() -> Result<(), String> {
     fs::create_dir_all(&history_dir)
         .map_err(|e| format!("Failed to create {}: {}", history_dir.display(), e))?;
 
+    // Pre-warm core stdlib caches for Fero and Go (matching Rust/C++/Java
+    // prebuilt stdlibs), while ensuring every benchmark source and
+    // third-party/non-core dependency compiles 100% cold per test.
+    let has_fero = langs.iter().any(|l| l == "fero");
+    let has_go = langs.iter().any(|l| l == "go");
+    let fero_std_cache = if has_fero {
+        Some(prepare_fero_std_cache(
+            args.fero.as_str(),
+            &paths.work_dir,
+            &env,
+        )?)
+    } else {
+        None
+    };
+    let go_std_cache = if has_go {
+        Some(prepare_go_std_cache(&paths.work_dir, &env)?)
+    } else {
+        None
+    };
+
     let now_utc = Utc::now();
     let meta_os = format!("{} ({})", machine.os, machine.arch);
 
@@ -176,6 +196,8 @@ fn run_cli() -> Result<(), String> {
                     args.fero.as_str(),
                     cpp_cc.as_deref(),
                     &env,
+                    fero_std_cache.as_deref(),
+                    go_std_cache.as_deref(),
                 )?;
 
                 // 1 warmup run + checksum verification
