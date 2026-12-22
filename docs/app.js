@@ -30,7 +30,7 @@
     compile_ms: {
       label: "Compile Time",
       unit: "ms",
-      hint: "Lower is better · Cold compilation with prebuilt core stdlib baseline",
+      hint: "Lower is better · Cold compilation from scratch (no build cache)",
       overallTitle: "Overall Compile Speed Relative to Fero",
       overallDesc: "Geometric mean of cold compile time vs Fero (> 1.00× means Fero compiles faster; JIT excluded).",
       catTitle: "Compile Speed by Category (vs Fero)",
