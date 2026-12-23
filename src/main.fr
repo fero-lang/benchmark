@@ -1,5 +1,6 @@
 mod compiler;
 mod config;
+mod inc_bench;
 mod report;
 mod sys;
 
@@ -286,6 +287,18 @@ fn run_cli() -> Result<(), String> {
         flush_stdout();
     }
 
+    let compile_benchmarks = inc_bench::run_compile_benchmarks(&inc_bench::CompileRunConfig {
+        work_dir: &paths.work_dir,
+        langs: langs.as_slice(),
+        selected_ids: want_benches.as_ref(),
+        runs: args.runs,
+        fero_bin: args.fero.as_str(),
+        cpp_cc: cpp_cc.as_deref(),
+        env: &env,
+        fero_std_cache: fero_std_cache.as_deref(),
+        go_std_cache: go_std_cache.as_deref(),
+    });
+
     // Record resolved third-party libraries (after builds have
     // generated/updated lockfiles).
     let detected_libs = detect_libraries(&paths.bench_dir, selected.as_slice(), cpp_cc.as_deref());
@@ -317,6 +330,7 @@ fn run_cli() -> Result<(), String> {
         meta,
         summary,
         benchmarks: bench_results,
+        compile_benchmarks,
     };
 
     if !is_canonical {

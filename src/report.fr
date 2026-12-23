@@ -160,6 +160,7 @@ pub struct Report {
     pub meta: Meta,
     pub summary: OrderedMap<LangSummary>,
     pub benchmarks: Vec<BenchEntry>,
+    pub compile_benchmarks: Vec<BenchEntry>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -521,6 +522,7 @@ mod tests {
             },
             summary,
             benchmarks: bench_results,
+            compile_benchmarks: Vec::new(),
         };
 
         let (latest_path, hist_path) =

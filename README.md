@@ -35,6 +35,12 @@ Interactive benchmark report (powered directly by `results/latest.json`):
 - **`tcp_echo`** — `20,000` loopback TCP echo round-trips (`64 B` payload, `TCP_NODELAY`, async runtimes).
 - **`http_bench`** — `8` concurrent workers × `500` HTTP/1.1 Keep-Alive `GET /ping` requests (`4,000` total, async runtimes).
 
+### Incremental Compilation
+- **`inc_cold`** — Cold build of a generated 5-crate, 520-function (~25k LOC) project from scratch (core stdlib prebuilt).
+- **`inc_single_edit`** — Single-crate (~20k LOC, 20 files / 400 functions) 1-line edit inside a non-inline function body, rebuilt to executable with runtime checksum verification on every iteration.
+- **`inc_early_cutoff`** — 5-crate (~25k LOC) 1-line edit inside an upstream root crate's non-inline function body (ABI unchanged), measuring cross-crate Early Cutoff + relinking.
+- **`inc_abi_change`** — 5-crate (~25k LOC) edit changing a shared public struct's field layout in the root crate, forcing full downstream invalidation and rebuild.
+
 ## Running Locally
 
 The benchmark runner is written in Fero (using `std::process::Command::output_with_usage`, `sysinfo`, `which`, `tempfile`, `toml`, `cli`, `chrono`, `json`, and `serde`):

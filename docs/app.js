@@ -14,6 +14,14 @@
     memory: "Memory",
     concurrency: "Concurrency",
     io: "I/O",
+    compile: "Compile",
+  };
+  const INC_ORDER = ["inc_cold", "inc_single_edit", "inc_early_cutoff", "inc_abi_change"];
+  const INC_SHORT = {
+    inc_cold: "Cold (~25k)",
+    inc_single_edit: "Single 1-Line",
+    inc_early_cutoff: "Early Cutoff",
+    inc_abi_change: "ABI Change",
   };
 
   const METRIC_INFO = {
@@ -34,6 +42,16 @@
       overallTitle: "Overall Compile Speed Relative to Fero",
       overallDesc: "Geometric mean of cold compile time vs Fero (> 1.00× means Fero compiles faster; JIT excluded).",
       catTitle: "Compile Speed by Category (vs Fero)",
+      betterWord: "faster to compile",
+      worseWord: "faster to compile",
+    },
+    incremental: {
+      label: "Incremental Compile",
+      unit: "ms",
+      hint: "Lower is better · Median end-to-end build time across 5 real edits on ~20–25k LOC projects (verified by runtime checksum)",
+      overallTitle: "Overall Incremental Compile Speed Relative to Fero",
+      overallDesc: "Geometric mean across all compile scenarios vs Fero (> 1.00× means Fero compiles faster; JIT excluded).",
+      catTitle: "Compile Speed by Scenario (vs Fero)",
       betterWord: "faster to compile",
       worseWord: "faster to compile",
     },
@@ -138,7 +156,7 @@
     if (val === null || val === undefined) return "—";
     if (metric === "median_ms") return val < 10 ? `${val.toFixed(2)} ms` : `${val.toFixed(1)} ms`;
     if (metric === "peak_rss_mb") return `${val.toFixed(1)} MB`;
-    if (metric === "compile_ms") {
+    if (metric === "compile_ms" || metric === "incremental") {
       if (val === 0) return "JIT";
       return val >= 1000 ? `${(val / 1000).toFixed(2)} s` : `${val.toFixed(0)} ms`;
     }
@@ -148,10 +166,19 @@
     return String(val);
   }
 
+  function activeBenchList() {
+    if (!data) return [];
+    if (activeMetric === "incremental") {
+      return Array.isArray(data.compile_benchmarks) ? data.compile_benchmarks : [];
+    }
+    return Array.isArray(data.benchmarks) ? data.benchmarks : [];
+  }
+
   function metricOf(bench, lang, metric) {
     const r = bench.results[lang];
     if (!r || r.error) return null;
-    const v = r[metric];
+    const field = metric === "incremental" ? "median_ms" : metric;
+    const v = r[field];
     if (v === null || v === undefined) return null;
     return v;
   }
@@ -171,6 +198,9 @@
 
   function computeMetricSummary(langs, metric) {
     const out = {};
+    const list = activeBenchList();
+    const isInc = metric === "incremental";
+    const groupKeys = isInc ? INC_ORDER : CAT_ORDER;
     for (const l of langs) {
       const ratios = [];
       const byCat = {};
@@ -178,7 +208,7 @@
       let wins = 0;
       let totalValid = 0;
 
-      for (const b of data.benchmarks) {
+      for (const b of list) {
         const fv = metricOf(b, "fero", metric);
         const lv = metricOf(b, l, metric);
         if (lv !== null && lv > 0) {
@@ -194,20 +224,21 @@
         if (fv !== null && fv > 0 && lv !== null && lv > 0) {
           const ratio = lv / fv;
           ratios.push(ratio);
-          if (!byCat[b.category]) byCat[b.category] = [];
-          byCat[b.category].push(ratio);
+          const gk = isInc ? b.id : b.category;
+          if (!byCat[gk]) byCat[gk] = [];
+          byCat[gk].push(ratio);
         }
       }
 
       const byCatGeo = {};
-      for (const c of CAT_ORDER) {
+      for (const c of groupKeys) {
         if (byCat[c] && byCat[c].length) {
           byCatGeo[c] = geomean(byCat[c]);
         }
       }
       const sumVal = rawVals.reduce((a, b) => a + b, 0);
       out[l] = {
-        geomean: l === "fero" ? 1.0 : geomean(ratios),
+        geomean: l === "fero" ? (rawVals.length ? 1.0 : null) : geomean(ratios),
         byCat: byCatGeo,
         sum: rawVals.length ? sumVal : null,
         median: medianNum(rawVals),
@@ -263,8 +294,8 @@
   }
 
   function fmtAggStat(metric, st) {
-    if (!st || st.count === 0) return metric === "compile_ms" ? "JIT (no AOT step)" : "No data";
-    if (metric === "compile_ms") return `Total ${fmtVal("compile_ms", st.sum)} (${st.count} builds)`;
+    if (!st || st.count === 0) return (metric === "compile_ms" || metric === "incremental") ? "JIT (no AOT step)" : "No data";
+    if (metric === "compile_ms" || metric === "incremental") return `Total ${fmtVal(metric, st.sum)} (${st.count} scenarios)`;
     if (metric === "peak_rss_mb") return `Median ${fmtVal("peak_rss_mb", st.median)}`;
     if (metric === "binary_kb") return `Median ${fmtVal("binary_kb", st.median)}`;
     return `Total ${st.sum >= 1000 ? (st.sum / 1000).toFixed(2) + " s" : st.sum.toFixed(0) + " ms"}`;
@@ -277,11 +308,13 @@
     const fs = msum.fero;
     const feroSub = activeMetric === "compile_ms"
       ? `Total <strong>${fmtVal("compile_ms", fs.sum)}</strong> across ${fs.count} cold builds`
-      : activeMetric === "peak_rss_mb"
-        ? `Median <strong>${fmtVal("peak_rss_mb", fs.median)}</strong> · Top-tier ${fs.wins}/${fs.count}`
-        : activeMetric === "binary_kb"
-          ? `Median <strong>${fmtVal("binary_kb", fs.median)}</strong> stripped binary`
-          : `Top-tier (≤5%) on <strong>${fs.wins}/${data.benchmarks.length}</strong> tests`;
+      : activeMetric === "incremental"
+        ? (fs.count ? `Total <strong>${fmtVal("incremental", fs.sum)}</strong> across ${fs.count} compile scenarios` : "No incremental compile data in this snapshot")
+        : activeMetric === "peak_rss_mb"
+          ? `Median <strong>${fmtVal("peak_rss_mb", fs.median)}</strong> · Top-tier ${fs.wins}/${fs.count}`
+          : activeMetric === "binary_kb"
+            ? `Median <strong>${fmtVal("binary_kb", fs.median)}</strong> stripped binary`
+            : `Top-tier (≤5%) on <strong>${fs.wins}/${data.benchmarks.length}</strong> tests`;
 
     cards.push(`
       <div class="kpi-card highlight" style="--card-accent:var(--fero)">
@@ -311,10 +344,10 @@
         pillHtml = feroBetter
           ? `<sl-tag class="kpi-pill" variant="success" size="small" pill>Fero leads</sl-tag>`
           : "";
-        if (activeMetric === "compile_ms") {
+        if (activeMetric === "compile_ms" || activeMetric === "incremental") {
           desc = feroBetter
-            ? `Fero <strong>${g.toFixed(2)}× faster</strong> · ${fmtVal("compile_ms", st.sum)} total`
-            : `${label} <strong>${(1 / g).toFixed(2)}× faster</strong> · ${fmtVal("compile_ms", st.sum)} total`;
+            ? `Fero <strong>${g.toFixed(2)}× faster</strong> · ${fmtVal(activeMetric, st.sum)} total`
+            : `${label} <strong>${(1 / g).toFixed(2)}× faster</strong> · ${fmtVal(activeMetric, st.sum)} total`;
         } else if (activeMetric === "peak_rss_mb") {
           desc = feroBetter
             ? `Uses <strong>${g.toFixed(2)}× more</strong> RAM · med ${fmtVal("peak_rss_mb", st.median)}`
@@ -508,9 +541,12 @@
     });
 
     const activeLangs = langs.filter((l) => msum[l]?.geomean !== null);
+    const isInc = activeMetric === "incremental";
+    const groupOrder = isInc ? INC_ORDER : CAT_ORDER;
+    const groupLabels = isInc ? INC_SHORT : CAT_SHORT;
     const allCatVals = [];
     for (const l of activeLangs) {
-      for (const c of CAT_ORDER) {
+      for (const c of groupOrder) {
         const v = msum[l]?.byCat?.[c];
         if (v && v > 0) allCatVals.push(v);
       }
@@ -522,7 +558,7 @@
 
     const catDatasets = activeLangs.map((l) => ({
       label: meta.languages[l].label,
-      data: CAT_ORDER.map((c) => {
+      data: groupOrder.map((c) => {
         const v = msum[l]?.byCat?.[c];
         return v ? Number(v.toFixed(3)) : null;
       }),
@@ -534,7 +570,7 @@
     categoryChart = new Chart(catCanvas.getContext("2d"), {
       type: "bar",
       data: {
-        labels: CAT_ORDER.map((c) => CAT_SHORT[c]),
+        labels: groupOrder.map((c) => groupLabels[c] || c),
         datasets: catDatasets,
       },
       options: {
@@ -587,9 +623,10 @@
   }
 
   function filteredBenchmarks() {
-    let list = activeCat === "all"
-      ? data.benchmarks
-      : data.benchmarks.filter((b) => b.category === activeCat);
+    const base = activeBenchList();
+    let list = (activeMetric === "incremental" || activeCat === "all")
+      ? base
+      : base.filter((b) => b.category === activeCat);
     const q = searchQuery.trim().toLowerCase();
     if (q) {
       list = list.filter((b) =>
@@ -615,7 +652,10 @@
     const el = document.getElementById("charts-grid");
     const list = filteredBenchmarks();
     if (!list.length) {
-      el.innerHTML = `<div class="empty-state surface-card">No benchmarks match "<strong>${escapeHtml(searchQuery)}</strong>".</div>`;
+      const msg = activeMetric === "incremental" && !searchQuery.trim()
+        ? "This historical snapshot does not include incremental compile benchmarks."
+        : `No benchmarks match "<strong>${escapeHtml(searchQuery)}</strong>".`;
+      el.innerHTML = `<div class="empty-state surface-card">${msg}</div>`;
       return;
     }
     el.innerHTML = list.map((b) => {
@@ -700,7 +740,7 @@
         const isBest = v !== null && v > 0 && v <= best * 1.001;
         const cls = ["mono", l === "fero" ? "fero-col" : "", isBest ? "fastest" : ""].filter(Boolean).join(" ");
         let sub = "";
-        if (activeMetric === "median_ms") {
+        if (activeMetric === "median_ms" || (activeMetric === "incremental" && v !== null && v > 0)) {
           const ratioStr = l === "fero" ? "1.00×" : (feroVal ? `${(r.median_ms / feroVal).toFixed(2)}×` : "");
           sub = `<span class="sub-num">±${r.stddev_ms.toFixed(1)} · ${ratioStr}</span>`;
         } else if (v !== null && v > 0 && feroVal && feroVal > 0) {
@@ -743,6 +783,8 @@
 
   function renderAll() {
     if (!data) return;
+    const catTabs = document.getElementById("category-tabs");
+    if (catTabs) catTabs.hidden = activeMetric === "incremental";
     const langs = Object.keys(data.meta.languages);
     const msum = computeMetricSummary(langs, activeMetric);
     renderEnv(data.meta);

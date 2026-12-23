@@ -1,0 +1,2536 @@
+use std::{
+    fs,
+    io::{self, Write},
+    path::{Path, PathBuf},
+    sync::{Arc, Mutex},
+    thread,
+    time::Instant,
+};
+
+use crate::{
+    config::{BenchDef, IS_MACOS, exe_suffix, lang_label},
+    report::{BenchEntry, BenchLangResult, max_val, mean, median, min_val, round_n, stddev},
+    sys::{EnvMap, copy_dir_all, is_msvc, run_output, run_timed},
+};
+
+macro_rules! wf {
+    ($dst:expr, $($arg:tt)*) => {
+        let _ = std::fmt::write(&mut $dst, format_args!($($arg)*));
+    };
+}
+
+pub(crate) const COMPILE_BENCHMARKS: [BenchDef; 4] = [
+    BenchDef {
+        id: "inc_cold",
+        name: "Multi-Crate Cold Build (~25k LOC)",
+        category: "compile",
+        desc: "Clean build of a 5-crate, 520-function (~25k LOC) project from scratch (core stdlib prebuilt)",
+    },
+    BenchDef {
+        id: "inc_single_edit",
+        name: "Single-Crate 1-Line Edit (~20k LOC)",
+        category: "compile",
+        desc: "Edit 1 line inside a single non-inline function body in a 20-file, 400-function crate and rebuild",
+    },
+    BenchDef {
+        id: "inc_early_cutoff",
+        name: "Cross-Crate Early Cutoff (~25k LOC)",
+        category: "compile",
+        desc: "Edit 1 line in an upstream crate's non-inline function body (ABI unchanged) in a 5-crate graph",
+    },
+    BenchDef {
+        id: "inc_abi_change",
+        name: "Cross-Crate ABI Change (~25k LOC)",
+        category: "compile",
+        desc: "Modify a shared public struct's field layout in the root crate, forcing full downstream rebuild",
+    },
+];
+
+// Single-crate geometry: 20 modules × 20 functions = 400 functions (~20k LOC).
+const SINGLE_MODS: usize = 20;
+const SINGLE_FNS: usize = 20;
+
+// Multi-crate geometry: core (8×15) + 3 mids (3×8×15) + app (4×10) = 520 functions (~25k LOC).
+const CORE_MODS: usize = 8;
+const CORE_FNS: usize = 15;
+const MID_CRATES: [&str; 3] = ["mid_a", "mid_b", "mid_c"];
+const MID_MODS: usize = 8;
+const MID_FNS: usize = 15;
+const APP_MODS: usize = 4;
+const APP_FNS: usize = 10;
+
+fn flush_stdout() {
+    let _ = io::stdout().flush();
+}
+
+fn write_file(path: &Path, content: &str) -> Result<(), String> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)
+            .map_err(|e| format!("Failed to create {}: {}", parent.display(), e))?;
+    }
+    fs::write(path, content).map_err(|e| format!("Failed to write {}: {}", path.display(), e))
+}
+
+fn file_size_kb(path: &Path) -> Result<f64, String> {
+    let meta =
+        fs::metadata(path).map_err(|e| format!("Failed to stat {}: {}", path.display(), e))?;
+    Ok(meta.len() as f64 / 1024.0)
+}
+
+fn dir_size_kb(dir: &Path) -> f64 {
+    let mut total: u64 = 0;
+    let mut stack: Vec<PathBuf> = vec![dir.to_path_buf()];
+    while let Some(d) = stack.pop() {
+        if let Ok(entries) = fs::read_dir(&d) {
+            for e in entries.flatten() {
+                let p = e.path();
+                if p.is_dir() {
+                    stack.push(p);
+                } else if let Ok(m) = fs::metadata(&p) {
+                    total += m.len();
+                }
+            }
+        }
+    }
+    total as f64 / 1024.0
+}
+
+fn edit_comment(edit_ver: usize) -> String {
+    let mut dots = String::with_capacity(edit_ver + 1);
+    for _ in 0..edit_ver {
+        dots.push('.');
+    }
+    format!("// edit v{} {}", edit_ver, dots)
+}
+
+// ============================================================================
+// Deterministic body generators (bit-exact identical results across all 5
+// compiled languages: Fero, Rust, Go, C++, Java)
+// ============================================================================
+
+fn tweak_val(crate_tag: usize, mi: usize, fi: usize, edit_ver: Option<usize>) -> i64 {
+    edit_ver.map_or(
+        ((crate_tag * 131 + mi * 37 + fi * 13 + 7) & 0x3fff) as i64,
+        |v| 1000 + (v as i64) * 17,
+    )
+}
+
+fn fero_rust_fn_body(
+    crate_tag: usize,
+    mi: usize,
+    fi: usize,
+    edit_ver: Option<usize>,
+    chain_prev: Option<&str>,
+    upstream_call: Option<&str>,
+    is_pub: bool,
+) -> String {
+    let mut s = String::with_capacity(1400);
+    let tw = tweak_val(crate_tag, mi, fi, edit_ver);
+    let c1 = ((crate_tag * 7 + mi * 5 + fi * 3 + 11) % 89 + 5) as i64;
+    let c2 = ((crate_tag * 11 + mi * 3 + fi * 7 + 19) % 73 + 7) as i64;
+    let c3 = ((crate_tag * 13 + mi * 11 + fi * 5 + 23) % 61 + 3) as i64;
+    let vis = if is_pub { "pub " } else { "" };
+    if let Some(ev) = edit_ver {
+        wf!(s, "{}\n", edit_comment(ev));
+    }
+    s.push_str("#[inline(never)]\n");
+    wf!(s, "{}fn f{:02}(rec: &Record, seed: i64) -> i64 {{\n", vis, fi);
+    wf!(s, "    let tweak: i64 = {};\n", tw);
+    s.push_str("    let mut buf: [i64; 8] = [\n");
+    s.push_str("        (rec.a ^ seed) & 0x3fffffff,\n");
+    s.push_str("        (rec.b + tweak) & 0x3fffffff,\n");
+    s.push_str("        (rec.c ^ tweak) & 0x3fffffff,\n");
+    s.push_str("        (rec.d + seed) & 0x3fffffff,\n");
+    wf!(s, 
+        "        ((rec.a + rec.c) ^ {}) & 0x3fffffff,\n",
+        c1
+    );
+    wf!(s, 
+        "        ((rec.b + rec.d) ^ {}) & 0x3fffffff,\n",
+        c2
+    );
+    wf!(s, "        (seed + tweak + {}) & 0x3fffffff,\n", c3);
+    s.push_str("        ((rec.a ^ rec.d) + tweak) & 0x3fffffff,\n");
+    s.push_str("    ];\n");
+    s.push_str("    let mut acc: i64 = (seed ^ tweak) & 0x3fffffff;\n");
+    s.push_str("    let mut i: usize = 0;\n");
+    s.push_str("    while i < 8 {\n");
+    s.push_str("        let v = buf[i];\n");
+    s.push_str("        let w = buf[(i + 3) & 7];\n");
+    s.push_str("        let mode = acc & 3;\n");
+    s.push_str("        if mode == 0 {\n");
+    wf!(s, 
+        "            acc = ((acc + v * {} + (w >> 3)) ^ (tweak + i as i64)) & 0x3fffffff;\n",
+        c1
+    );
+    s.push_str("        } else if mode == 1 {\n");
+    wf!(s, 
+        "            acc = ((acc ^ (v * {})) + (w ^ {})) & 0x3fffffff;\n",
+        c2, c3
+    );
+    s.push_str("        } else if mode == 2 {\n");
+    wf!(s, 
+        "            acc = (((acc >> 2) + v + w * {}) ^ rec.c) & 0x3fffffff;\n",
+        c3
+    );
+    s.push_str("        } else {\n");
+    wf!(s, 
+        "            acc = ((acc + (v ^ w) * {}) + rec.d) & 0x3fffffff;\n",
+        c1
+    );
+    s.push_str("        }\n");
+    s.push_str("        buf[i] = (acc ^ v) & 0x3fffffff;\n");
+    s.push_str("        i += 1;\n");
+    s.push_str("    }\n");
+    s.push_str("    let mut sum: i64 = acc;\n");
+    s.push_str("    let mut j: usize = 0;\n");
+    s.push_str("    while j < 8 {\n");
+    s.push_str("        if (buf[j] & 1) == 0 {\n");
+    s.push_str("            sum = (sum + buf[j]) & 0x3fffffff;\n");
+    s.push_str("        } else {\n");
+    s.push_str("            sum = (sum ^ (buf[j] + j as i64)) & 0x3fffffff;\n");
+    s.push_str("        }\n");
+    s.push_str("        j += 1;\n");
+    s.push_str("    }\n");
+    if let Some(prev_call) = chain_prev {
+        wf!(s, 
+            "    sum = (sum ^ {}(rec, (sum + 17) & 0x3fffffff)) & 0x3fffffff;\n",
+            prev_call
+        );
+    }
+    if let Some(up_call) = upstream_call {
+        wf!(s, 
+            "    sum = (sum + {}(rec, (sum ^ 31) & 0x3fffffff)) & 0x3fffffff;\n",
+            up_call
+        );
+    }
+    s.push_str("    sum\n");
+    s.push_str("}\n\n");
+    s
+}
+
+fn go_fn_body(
+    fn_name: &str,
+    rec_type: &str,
+    idx: (usize, usize, usize),
+    edit_ver: Option<usize>,
+    chain_prev: Option<&str>,
+    upstream_call: Option<&str>,
+) -> String {
+    let (crate_tag, mi, fi) = idx;
+    let mut s = String::with_capacity(1400);
+    let tw = tweak_val(crate_tag, mi, fi, edit_ver);
+    let c1 = ((crate_tag * 7 + mi * 5 + fi * 3 + 11) % 89 + 5) as i64;
+    let c2 = ((crate_tag * 11 + mi * 3 + fi * 7 + 19) % 73 + 7) as i64;
+    let c3 = ((crate_tag * 13 + mi * 11 + fi * 5 + 23) % 61 + 3) as i64;
+    if let Some(ev) = edit_ver {
+        wf!(s, "{}\n", edit_comment(ev));
+    }
+    s.push_str("//go:noinline\n");
+    wf!(s, 
+        "func {}(rec *{}, seed int64) int64 {{\n",
+        fn_name, rec_type
+    );
+    wf!(s, "\tvar tweak int64 = {}\n", tw);
+    s.push_str("\tbuf := [8]int64{\n");
+    s.push_str("\t\t(rec.A ^ seed) & 0x3fffffff,\n");
+    s.push_str("\t\t(rec.B + tweak) & 0x3fffffff,\n");
+    s.push_str("\t\t(rec.C ^ tweak) & 0x3fffffff,\n");
+    s.push_str("\t\t(rec.D + seed) & 0x3fffffff,\n");
+    wf!(s, "\t\t((rec.A + rec.C) ^ {}) & 0x3fffffff,\n", c1);
+    wf!(s, "\t\t((rec.B + rec.D) ^ {}) & 0x3fffffff,\n", c2);
+    wf!(s, "\t\t(seed + tweak + {}) & 0x3fffffff,\n", c3);
+    s.push_str("\t\t((rec.A ^ rec.D) + tweak) & 0x3fffffff,\n");
+    s.push_str("\t}\n");
+    s.push_str("\tacc := (seed ^ tweak) & 0x3fffffff\n");
+    s.push_str("\tfor i := 0; i < 8; i++ {\n");
+    s.push_str("\t\tv := buf[i]\n");
+    s.push_str("\t\tw := buf[(i+3)&7]\n");
+    s.push_str("\t\tmode := acc & 3\n");
+    s.push_str("\t\tif mode == 0 {\n");
+    wf!(s, 
+        "\t\t\tacc = ((acc + v*{} + (w >> 3)) ^ (tweak + int64(i))) & 0x3fffffff\n",
+        c1
+    );
+    s.push_str("\t\t} else if mode == 1 {\n");
+    wf!(s, 
+        "\t\t\tacc = ((acc ^ (v * {})) + (w ^ {})) & 0x3fffffff\n",
+        c2, c3
+    );
+    s.push_str("\t\t} else if mode == 2 {\n");
+    wf!(s, 
+        "\t\t\tacc = (((acc >> 2) + v + w*{}) ^ rec.C) & 0x3fffffff\n",
+        c3
+    );
+    s.push_str("\t\t} else {\n");
+    wf!(s, 
+        "\t\t\tacc = ((acc + (v^w)*{}) + rec.D) & 0x3fffffff\n",
+        c1
+    );
+    s.push_str("\t\t}\n");
+    s.push_str("\t\tbuf[i] = (acc ^ v) & 0x3fffffff\n");
+    s.push_str("\t}\n");
+    s.push_str("\tsum := acc\n");
+    s.push_str("\tfor j := 0; j < 8; j++ {\n");
+    s.push_str("\t\tif (buf[j] & 1) == 0 {\n");
+    s.push_str("\t\t\tsum = (sum + buf[j]) & 0x3fffffff\n");
+    s.push_str("\t\t} else {\n");
+    s.push_str("\t\t\tsum = (sum ^ (buf[j] + int64(j))) & 0x3fffffff\n");
+    s.push_str("\t\t}\n");
+    s.push_str("\t}\n");
+    if let Some(prev_call) = chain_prev {
+        wf!(s, 
+            "\tsum = (sum ^ {}(rec, (sum+17)&0x3fffffff)) & 0x3fffffff\n",
+            prev_call
+        );
+    }
+    if let Some(up_call) = upstream_call {
+        wf!(s, 
+            "\tsum = (sum + {}(rec, (sum^31)&0x3fffffff)) & 0x3fffffff\n",
+            up_call
+        );
+    }
+    s.push_str("\treturn sum\n");
+    s.push_str("}\n\n");
+    s
+}
+
+fn cpp_fn_body(
+    fn_name: &str,
+    crate_tag: usize,
+    mi: usize,
+    fi: usize,
+    edit_ver: Option<usize>,
+    chain_prev: Option<&str>,
+    upstream_call: Option<&str>,
+) -> String {
+    let mut s = String::with_capacity(1400);
+    let tw = tweak_val(crate_tag, mi, fi, edit_ver);
+    let c1 = ((crate_tag * 7 + mi * 5 + fi * 3 + 11) % 89 + 5) as i64;
+    let c2 = ((crate_tag * 11 + mi * 3 + fi * 7 + 19) % 73 + 7) as i64;
+    let c3 = ((crate_tag * 13 + mi * 11 + fi * 5 + 23) % 61 + 3) as i64;
+    if let Some(ev) = edit_ver {
+        wf!(s, "{}\n", edit_comment(ev));
+    }
+    wf!(s, 
+        "NOINLINE int64_t {}(const Record& rec, int64_t seed) {{\n",
+        fn_name
+    );
+    wf!(s, "    int64_t tweak = {}LL;\n", tw);
+    s.push_str("    int64_t buf[8] = {\n");
+    s.push_str("        (rec.a ^ seed) & 0x3fffffffLL,\n");
+    s.push_str("        (rec.b + tweak) & 0x3fffffffLL,\n");
+    s.push_str("        (rec.c ^ tweak) & 0x3fffffffLL,\n");
+    s.push_str("        (rec.d + seed) & 0x3fffffffLL,\n");
+    wf!(s, 
+        "        ((rec.a + rec.c) ^ {}LL) & 0x3fffffffLL,\n",
+        c1
+    );
+    wf!(s, 
+        "        ((rec.b + rec.d) ^ {}LL) & 0x3fffffffLL,\n",
+        c2
+    );
+    wf!(s, 
+        "        (seed + tweak + {}LL) & 0x3fffffffLL,\n",
+        c3
+    );
+    s.push_str("        ((rec.a ^ rec.d) + tweak) & 0x3fffffffLL\n");
+    s.push_str("    };\n");
+    s.push_str("    int64_t acc = (seed ^ tweak) & 0x3fffffffLL;\n");
+    s.push_str("    for (int i = 0; i < 8; ++i) {\n");
+    s.push_str("        int64_t v = buf[i];\n");
+    s.push_str("        int64_t w = buf[(i + 3) & 7];\n");
+    s.push_str("        int64_t mode = acc & 3LL;\n");
+    s.push_str("        if (mode == 0) {\n");
+    wf!(s, 
+        "            acc = ((acc + v * {}LL + (w >> 3)) ^ (tweak + (int64_t)i)) & 0x3fffffffLL;\n",
+        c1
+    );
+    s.push_str("        } else if (mode == 1) {\n");
+    wf!(s, 
+        "            acc = ((acc ^ (v * {}LL)) + (w ^ {}LL)) & 0x3fffffffLL;\n",
+        c2, c3
+    );
+    s.push_str("        } else if (mode == 2) {\n");
+    wf!(s, 
+        "            acc = (((acc >> 2) + v + w * {}LL) ^ rec.c) & 0x3fffffffLL;\n",
+        c3
+    );
+    s.push_str("        } else {\n");
+    wf!(s, 
+        "            acc = ((acc + (v ^ w) * {}LL) + rec.d) & 0x3fffffffLL;\n",
+        c1
+    );
+    s.push_str("        }\n");
+    s.push_str("        buf[i] = (acc ^ v) & 0x3fffffffLL;\n");
+    s.push_str("    }\n");
+    s.push_str("    int64_t sum = acc;\n");
+    s.push_str("    for (int j = 0; j < 8; ++j) {\n");
+    s.push_str("        if ((buf[j] & 1LL) == 0) {\n");
+    s.push_str("            sum = (sum + buf[j]) & 0x3fffffffLL;\n");
+    s.push_str("        } else {\n");
+    s.push_str("            sum = (sum ^ (buf[j] + (int64_t)j)) & 0x3fffffffLL;\n");
+    s.push_str("        }\n");
+    s.push_str("    }\n");
+    if let Some(prev_call) = chain_prev {
+        wf!(s, 
+            "    sum = (sum ^ {}(rec, (sum + 17LL) & 0x3fffffffLL)) & 0x3fffffffLL;\n",
+            prev_call
+        );
+    }
+    if let Some(up_call) = upstream_call {
+        wf!(s, 
+            "    sum = (sum + {}(rec, (sum ^ 31LL) & 0x3fffffffLL)) & 0x3fffffffLL;\n",
+            up_call
+        );
+    }
+    s.push_str("    return sum;\n");
+    s.push_str("}\n\n");
+    s
+}
+
+fn java_fn_body(
+    fn_name: &str,
+    rec_type: &str,
+    idx: (usize, usize, usize),
+    edit_ver: Option<usize>,
+    chain_prev: Option<&str>,
+    upstream_call: Option<&str>,
+) -> String {
+    let (crate_tag, mi, fi) = idx;
+    let mut s = String::with_capacity(1400);
+    let tw = tweak_val(crate_tag, mi, fi, edit_ver);
+    let c1 = ((crate_tag * 7 + mi * 5 + fi * 3 + 11) % 89 + 5) as i64;
+    let c2 = ((crate_tag * 11 + mi * 3 + fi * 7 + 19) % 73 + 7) as i64;
+    let c3 = ((crate_tag * 13 + mi * 11 + fi * 5 + 23) % 61 + 3) as i64;
+    if let Some(ev) = edit_ver {
+        wf!(s, "    {}\n", edit_comment(ev));
+    }
+    wf!(s, 
+        "    public static long {}({} rec, long seed) {{\n",
+        fn_name, rec_type
+    );
+    wf!(s, "        long tweak = {}L;\n", tw);
+    s.push_str("        long[] buf = new long[] {\n");
+    s.push_str("            (rec.a ^ seed) & 0x3fffffffL,\n");
+    s.push_str("            (rec.b + tweak) & 0x3fffffffL,\n");
+    s.push_str("            (rec.c ^ tweak) & 0x3fffffffL,\n");
+    s.push_str("            (rec.d + seed) & 0x3fffffffL,\n");
+    wf!(s, 
+        "            ((rec.a + rec.c) ^ {}L) & 0x3fffffffL,\n",
+        c1
+    );
+    wf!(s, 
+        "            ((rec.b + rec.d) ^ {}L) & 0x3fffffffL,\n",
+        c2
+    );
+    wf!(s, 
+        "            (seed + tweak + {}L) & 0x3fffffffL,\n",
+        c3
+    );
+    s.push_str("            ((rec.a ^ rec.d) + tweak) & 0x3fffffffL\n");
+    s.push_str("        };\n");
+    s.push_str("        long acc = (seed ^ tweak) & 0x3fffffffL;\n");
+    s.push_str("        for (int i = 0; i < 8; i++) {\n");
+    s.push_str("            long v = buf[i];\n");
+    s.push_str("            long w = buf[(i + 3) & 7];\n");
+    s.push_str("            long mode = acc & 3L;\n");
+    s.push_str("            if (mode == 0L) {\n");
+    wf!(s, 
+        "                acc = ((acc + v * {}L + (w >> 3)) ^ (tweak + (long)i)) & 0x3fffffffL;\n",
+        c1
+    );
+    s.push_str("            } else if (mode == 1L) {\n");
+    wf!(s, 
+        "                acc = ((acc ^ (v * {}L)) + (w ^ {}L)) & 0x3fffffffL;\n",
+        c2, c3
+    );
+    s.push_str("            } else if (mode == 2L) {\n");
+    wf!(s, 
+        "                acc = (((acc >> 2) + v + w * {}L) ^ rec.c) & 0x3fffffffL;\n",
+        c3
+    );
+    s.push_str("            } else {\n");
+    wf!(s, 
+        "                acc = ((acc + (v ^ w) * {}L) + rec.d) & 0x3fffffffL;\n",
+        c1
+    );
+    s.push_str("            }\n");
+    s.push_str("            buf[i] = (acc ^ v) & 0x3fffffffL;\n");
+    s.push_str("        }\n");
+    s.push_str("        long sum = acc;\n");
+    s.push_str("        for (int j = 0; j < 8; j++) {\n");
+    s.push_str("            if ((buf[j] & 1L) == 0L) {\n");
+    s.push_str("                sum = (sum + buf[j]) & 0x3fffffffL;\n");
+    s.push_str("            } else {\n");
+    s.push_str("                sum = (sum ^ (buf[j] + (long)j)) & 0x3fffffffL;\n");
+    s.push_str("            }\n");
+    s.push_str("        }\n");
+    if let Some(prev_call) = chain_prev {
+        wf!(s, 
+            "        sum = (sum ^ {}(rec, (sum + 17L) & 0x3fffffffL)) & 0x3fffffffL;\n",
+            prev_call
+        );
+    }
+    if let Some(up_call) = upstream_call {
+        wf!(s, 
+            "        sum = (sum + {}(rec, (sum ^ 31L) & 0x3fffffffL)) & 0x3fffffffL;\n",
+            up_call
+        );
+    }
+    s.push_str("        return sum;\n");
+    s.push_str("    }\n\n");
+    s
+}
+
+// ============================================================================
+// Single-Crate Project Generation (~20k LOC)
+// ============================================================================
+
+fn fero_rust_single_mod(mi: usize, edit_ver: usize) -> String {
+    let mut s = String::with_capacity(28000);
+    s.push_str("use crate::Record;\n\n");
+    for fi in 0..SINGLE_FNS {
+        let ev = if mi == 0 && fi == 0 {
+            Some(edit_ver)
+        } else {
+            None
+        };
+        let chain_prev = if fi % 5 != 0 {
+            Some(format!("f{:02}", fi - 1))
+        } else {
+            None
+        };
+        s.push_str(&fero_rust_fn_body(
+            0,
+            mi,
+            fi,
+            ev,
+            chain_prev.as_deref(),
+            None,
+            true,
+        ));
+    }
+    s.push_str("#[inline(never)]\n");
+    s.push_str("pub fn run(rec: &Record, seed: i64) -> i64 {\n");
+    s.push_str("    let mut acc = seed & 0x3fffffff;\n");
+    let mut fi = 4usize;
+    while fi < SINGLE_FNS {
+        wf!(s, 
+            "    acc = (acc + f{:02}(rec, acc)) & 0x3fffffff;\n",
+            fi
+        );
+        fi += 5;
+    }
+    s.push_str("    acc\n}\n");
+    s
+}
+
+fn gen_single_fero_or_rust(root: &Path, is_rust: bool, edit_ver: usize) -> Result<(), String> {
+    let ext = if is_rust { "rs" } else { "fr" };
+    if is_rust {
+        write_file(
+            &root.join("Cargo.toml"),
+            "[package]\nname = \"single\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[profile.release]\nopt-level = 3\nstrip = \"symbols\"\nincremental = true\n",
+        )?;
+    } else {
+        write_file(
+            &root.join("fero.toml"),
+            "[package]\nname = \"single\"\nversion = \"0.1.0\"\n",
+        )?;
+    }
+
+    let mut main_src = String::new();
+    for mi in 0..SINGLE_MODS {
+        wf!(main_src, "mod m{:02};\n", mi);
+    }
+    main_src.push_str("\npub struct Record {\n    pub a: i64,\n    pub b: i64,\n    pub c: i64,\n    pub d: i64,\n}\n\n");
+    main_src.push_str("fn main() {\n");
+    main_src.push_str("    let rec = Record { a: 12345, b: 67890, c: 24680, d: 13579 };\n");
+    main_src.push_str("    let mut acc: i64 = 42;\n");
+    for mi in 0..SINGLE_MODS {
+        wf!(main_src, 
+            "    acc = (acc + m{:02}::run(&rec, acc)) & 0x3fffffff;\n",
+            mi
+        );
+    }
+    main_src.push_str("    println!(\"{}\", acc);\n");
+    main_src.push_str("}\n");
+    write_file(&root.join("src").join(format!("main.{}", ext)), &main_src)?;
+
+    for mi in 0..SINGLE_MODS {
+        let msrc = fero_rust_single_mod(mi, edit_ver);
+        write_file(&root.join("src").join(format!("m{:02}.{}", mi, ext)), &msrc)?;
+    }
+    Ok(())
+}
+
+fn go_single_mod(mi: usize, edit_ver: usize) -> String {
+    let mut s = String::with_capacity(28000);
+    s.push_str("package main\n\n");
+    for fi in 0..SINGLE_FNS {
+        let ev = if mi == 0 && fi == 0 {
+            Some(edit_ver)
+        } else {
+            None
+        };
+        let fn_name = format!("m{:02}_f{:02}", mi, fi);
+        let chain_prev = if fi % 5 != 0 {
+            Some(format!("m{:02}_f{:02}", mi, fi - 1))
+        } else {
+            None
+        };
+        s.push_str(&go_fn_body(
+            fn_name.as_str(),
+            "Record",
+            (0, mi, fi),
+            ev,
+            chain_prev.as_deref(),
+            None,
+        ));
+    }
+    s.push_str("//go:noinline\n");
+    wf!(s, "func m{:02}_run(rec *Record, seed int64) int64 {{\n", mi);
+    s.push_str("\tacc := seed & 0x3fffffff\n");
+    let mut fi = 4usize;
+    while fi < SINGLE_FNS {
+        wf!(s, 
+            "\tacc = (acc + m{:02}_f{:02}(rec, acc)) & 0x3fffffff\n",
+            mi, fi
+        );
+        fi += 5;
+    }
+    s.push_str("\treturn acc\n}\n");
+    s
+}
+
+fn gen_single_go(root: &Path, edit_ver: usize) -> Result<(), String> {
+    write_file(&root.join("go.mod"), "module single\n\ngo 1.21\n")?;
+    let mut main_src = String::new();
+    main_src.push_str("package main\n\nimport \"fmt\"\n\n");
+    main_src.push_str("type Record struct {\n\tA, B, C, D int64\n}\n\n");
+    main_src.push_str("func main() {\n");
+    main_src.push_str("\trec := Record{A: 12345, B: 67890, C: 24680, D: 13579}\n");
+    main_src.push_str("\tvar acc int64 = 42\n");
+    for mi in 0..SINGLE_MODS {
+        wf!(main_src, 
+            "\tacc = (acc + m{:02}_run(&rec, acc)) & 0x3fffffff\n",
+            mi
+        );
+    }
+    main_src.push_str("\tfmt.Println(acc)\n}\n");
+    write_file(&root.join("main.go"), &main_src)?;
+    for mi in 0..SINGLE_MODS {
+        write_file(
+            &root.join(format!("m{:02}.go", mi)),
+            &go_single_mod(mi, edit_ver),
+        )?;
+    }
+    Ok(())
+}
+
+fn cpp_single_mod(mi: usize, edit_ver: usize) -> String {
+    let mut s = String::with_capacity(28000);
+    s.push_str("#include \"single.hpp\"\n\n");
+    for fi in 0..SINGLE_FNS {
+        let ev = if mi == 0 && fi == 0 {
+            Some(edit_ver)
+        } else {
+            None
+        };
+        let fn_name = format!("m{:02}_f{:02}", mi, fi);
+        let chain_prev = if fi % 5 != 0 {
+            Some(format!("m{:02}_f{:02}", mi, fi - 1))
+        } else {
+            None
+        };
+        s.push_str(&cpp_fn_body(
+            fn_name.as_str(),
+            0,
+            mi,
+            fi,
+            ev,
+            chain_prev.as_deref(),
+            None,
+        ));
+    }
+    wf!(s, 
+        "NOINLINE int64_t m{:02}_run(const Record& rec, int64_t seed) {{\n",
+        mi
+    );
+    s.push_str("    int64_t acc = seed & 0x3fffffffLL;\n");
+    let mut fi = 4usize;
+    while fi < SINGLE_FNS {
+        wf!(s, 
+            "    acc = (acc + m{:02}_f{:02}(rec, acc)) & 0x3fffffffLL;\n",
+            mi, fi
+        );
+        fi += 5;
+    }
+    s.push_str("    return acc;\n}\n");
+    s
+}
+
+fn gen_single_cpp(root: &Path, edit_ver: usize) -> Result<Vec<PathBuf>, String> {
+    let mut hdr = String::new();
+    hdr.push_str("#pragma once\n#include <cstdint>\n");
+    hdr.push_str("#if defined(_MSC_VER)\n#define NOINLINE __declspec(noinline)\n#else\n#define NOINLINE __attribute__((noinline))\n#endif\n\n");
+    hdr.push_str("struct Record { int64_t a, b, c, d; };\n\n");
+    for mi in 0..SINGLE_MODS {
+        wf!(hdr, 
+            "int64_t m{:02}_run(const Record& rec, int64_t seed);\n",
+            mi
+        );
+    }
+    write_file(&root.join("single.hpp"), &hdr)?;
+
+    let mut main_src = String::new();
+    main_src.push_str("#include <cstdio>\n#include \"single.hpp\"\n\n");
+    main_src.push_str("int main() {\n");
+    main_src.push_str("    Record rec{12345LL, 67890LL, 24680LL, 13579LL};\n");
+    main_src.push_str("    int64_t acc = 42LL;\n");
+    for mi in 0..SINGLE_MODS {
+        wf!(main_src, 
+            "    acc = (acc + m{:02}_run(rec, acc)) & 0x3fffffffLL;\n",
+            mi
+        );
+    }
+    main_src.push_str("    std::printf(\"%lld\\n\", (long long)acc);\n    return 0;\n}\n");
+    let mut srcs = Vec::new();
+    let main_p = root.join("main.cpp");
+    write_file(&main_p, &main_src)?;
+    srcs.push(main_p);
+
+    for mi in 0..SINGLE_MODS {
+        let p = root.join(format!("m{:02}.cpp", mi));
+        write_file(&p, &cpp_single_mod(mi, edit_ver))?;
+        srcs.push(p);
+    }
+    Ok(srcs)
+}
+
+fn java_single_mod(mi: usize, edit_ver: usize) -> String {
+    let mut s = String::with_capacity(28000);
+    wf!(s, "public final class M{:02} {{\n", mi);
+    for fi in 0..SINGLE_FNS {
+        let ev = if mi == 0 && fi == 0 {
+            Some(edit_ver)
+        } else {
+            None
+        };
+        let fn_name = format!("f{:02}", fi);
+        let chain_prev = if fi % 5 != 0 {
+            Some(format!("f{:02}", fi - 1))
+        } else {
+            None
+        };
+        s.push_str(&java_fn_body(
+            fn_name.as_str(),
+            "Record",
+            (0, mi, fi),
+            ev,
+            chain_prev.as_deref(),
+            None,
+        ));
+    }
+    s.push_str("    public static long run(Record rec, long seed) {\n");
+    s.push_str("        long acc = seed & 0x3fffffffL;\n");
+    let mut fi = 4usize;
+    while fi < SINGLE_FNS {
+        wf!(s, 
+            "        acc = (acc + f{:02}(rec, acc)) & 0x3fffffffL;\n",
+            fi
+        );
+        fi += 5;
+    }
+    s.push_str("        return acc;\n    }\n}\n");
+    s
+}
+
+fn gen_single_java(root: &Path, edit_ver: usize) -> Result<Vec<PathBuf>, String> {
+    let mut srcs = Vec::new();
+    let rec_p = root.join("Record.java");
+    write_file(
+        &rec_p,
+        "public final class Record {\n    public long a, b, c, d;\n    public Record(long a, long b, long c, long d) { this.a = a; this.b = b; this.c = c; this.d = d; }\n}\n",
+    )?;
+    srcs.push(rec_p);
+
+    let mut main_src = String::new();
+    main_src.push_str("public final class Main {\n    public static void main(String[] args) {\n");
+    main_src.push_str("        Record rec = new Record(12345L, 67890L, 24680L, 13579L);\n");
+    main_src.push_str("        long acc = 42L;\n");
+    for mi in 0..SINGLE_MODS {
+        wf!(main_src, 
+            "        acc = (acc + M{:02}.run(rec, acc)) & 0x3fffffffL;\n",
+            mi
+        );
+    }
+    main_src.push_str("        System.out.println(acc);\n    }\n}\n");
+    let main_p = root.join("Main.java");
+    write_file(&main_p, &main_src)?;
+    srcs.push(main_p);
+
+    for mi in 0..SINGLE_MODS {
+        let p = root.join(format!("M{:02}.java", mi));
+        write_file(&p, &java_single_mod(mi, edit_ver))?;
+        srcs.push(p);
+    }
+    Ok(srcs)
+}
+
+// ============================================================================
+// Multi-Crate Project Generation (5 crates, ~25k LOC)
+// ============================================================================
+
+fn fero_rust_core_lib(abi_ver: usize) -> String {
+    let mut s = String::new();
+    for mi in 0..CORE_MODS {
+        wf!(s, "pub mod m{:02};\n", mi);
+    }
+    wf!(s, "\n{}\n", edit_comment(abi_ver));
+    s.push_str("pub struct Record {\n");
+    s.push_str("    pub a: i64,\n");
+    s.push_str("    pub b: i64,\n");
+    for pi in 0..abi_ver {
+        wf!(s, "    pub pad_{}: i64,\n", pi);
+    }
+    s.push_str("    pub c: i64,\n");
+    s.push_str("    pub d: i64,\n");
+    s.push_str("}\n\n");
+    s.push_str("#[inline(never)]\n");
+    s.push_str("pub fn make_record(a: i64, b: i64, c: i64, d: i64) -> Record {\n");
+    s.push_str("    Record {\n");
+    s.push_str("        a,\n");
+    s.push_str("        b,\n");
+    for pi in 0..abi_ver {
+        wf!(s, "        pad_{}: {},\n", pi, (pi + 1) as i64 * 13);
+    }
+    s.push_str("        c,\n");
+    wf!(s, 
+        "        d: (d + {}) & 0x3fffffff,\n",
+        (abi_ver as i64) * 29
+    );
+    s.push_str("    }\n}\n");
+    s
+}
+
+fn fero_rust_core_mod(mi: usize, edit_ver: usize) -> String {
+    let mut s = String::with_capacity(20000);
+    s.push_str("use crate::Record;\n\n");
+    for fi in 0..CORE_FNS {
+        let ev = if mi == 0 && fi == 0 {
+            Some(edit_ver)
+        } else {
+            None
+        };
+        let chain_prev = if fi % 5 != 0 {
+            Some(format!("f{:02}", fi - 1))
+        } else {
+            None
+        };
+        s.push_str(&fero_rust_fn_body(
+            1,
+            mi,
+            fi,
+            ev,
+            chain_prev.as_deref(),
+            None,
+            true,
+        ));
+    }
+    s
+}
+
+fn fero_rust_mid_mod(mid_idx: usize, mi: usize) -> String {
+    let mut s = String::with_capacity(20000);
+    s.push_str("use core_lib::Record;\n\n");
+    for fi in 0..MID_FNS {
+        let chain_prev = if fi % 5 != 0 {
+            Some(format!("f{:02}", fi - 1))
+        } else {
+            None
+        };
+        // Only chain leaf (fi % 5 == 0) calls into core_lib to keep runtime O(N)
+        let up_call = if fi % 5 == 0 {
+            Some(format!("core_lib::m{:02}::f{:02}", mi % CORE_MODS, fi % CORE_FNS))
+        } else {
+            None
+        };
+        s.push_str(&fero_rust_fn_body(
+            2 + mid_idx,
+            mi,
+            fi,
+            None,
+            chain_prev.as_deref(),
+            up_call.as_deref(),
+            true,
+        ));
+    }
+    s.push_str("#[inline(never)]\n");
+    s.push_str("pub fn run(rec: &Record, seed: i64) -> i64 {\n");
+    s.push_str("    let mut acc = seed & 0x3fffffff;\n");
+    let mut fi = 4usize;
+    while fi < MID_FNS {
+        wf!(s, 
+            "    acc = (acc + f{:02}(rec, acc)) & 0x3fffffff;\n",
+            fi
+        );
+        fi += 5;
+    }
+    s.push_str("    acc\n}\n");
+    s
+}
+
+fn fero_rust_app_mod(mi: usize) -> String {
+    let mut s = String::with_capacity(14000);
+    s.push_str("use core_lib::Record;\n\n");
+    for fi in 0..APP_FNS {
+        let chain_prev = if fi % 5 != 0 {
+            Some(format!("f{:02}", fi - 1))
+        } else {
+            None
+        };
+        let up_call = if fi % 5 == 0 {
+            Some(format!("core_lib::m{:02}::f{:02}", mi % CORE_MODS, (fi + 4) % CORE_FNS))
+        } else {
+            None
+        };
+        s.push_str(&fero_rust_fn_body(
+            10,
+            mi,
+            fi,
+            None,
+            chain_prev.as_deref(),
+            up_call.as_deref(),
+            true,
+        ));
+    }
+    s.push_str("#[inline(never)]\n");
+    s.push_str("pub fn run(rec: &Record, seed: i64) -> i64 {\n");
+    s.push_str("    let mut acc = seed & 0x3fffffff;\n");
+    let mut fi = 4usize;
+    while fi < APP_FNS {
+        wf!(s, 
+            "    acc = (acc + f{:02}(rec, acc)) & 0x3fffffff;\n",
+            fi
+        );
+        fi += 5;
+    }
+    s.push_str("    acc\n}\n");
+    s
+}
+
+fn gen_multi_fero_or_rust(
+    root: &Path,
+    is_rust: bool,
+    edit_ver: usize,
+    abi_ver: usize,
+) -> Result<(), String> {
+    let ext = if is_rust { "rs" } else { "fr" };
+    if is_rust {
+        write_file(
+            &root.join("Cargo.toml"),
+            "[workspace]\nresolver = \"2\"\nmembers = [\"core_lib\", \"mid_a\", \"mid_b\", \"mid_c\", \"app\"]\n\n[profile.release]\nopt-level = 3\nstrip = \"symbols\"\nincremental = true\n",
+        )?;
+        write_file(
+            &root.join("core_lib/Cargo.toml"),
+            "[package]\nname = \"core_lib\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+        )?;
+        for mc in MID_CRATES.iter() {
+            write_file(
+                &root.join(format!("{}/Cargo.toml", mc)),
+                &format!(
+                    "[package]\nname = \"{}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[dependencies]\ncore_lib = {{ path = \"../core_lib\" }}\n",
+                    mc
+                ),
+            )?;
+        }
+        write_file(
+            &root.join("app/Cargo.toml"),
+            "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[dependencies]\ncore_lib = { path = \"../core_lib\" }\nmid_a = { path = \"../mid_a\" }\nmid_b = { path = \"../mid_b\" }\nmid_c = { path = \"../mid_c\" }\n",
+        )?;
+    } else {
+        write_file(
+            &root.join("core_lib/fero.toml"),
+            "[package]\nname = \"core_lib\"\nversion = \"0.1.0\"\n",
+        )?;
+        for mc in MID_CRATES.iter() {
+            write_file(
+                &root.join(format!("{}/fero.toml", mc)),
+                &format!(
+                    "[package]\nname = \"{}\"\nversion = \"0.1.0\"\n\n[dependencies]\ncore_lib = {{ path = \"../core_lib\" }}\n",
+                    mc
+                ),
+            )?;
+        }
+        write_file(
+            &root.join("app/fero.toml"),
+            "[package]\nname = \"app\"\nversion = \"0.1.0\"\n\n[dependencies]\ncore_lib = { path = \"../core_lib\" }\nmid_a = { path = \"../mid_a\" }\nmid_b = { path = \"../mid_b\" }\nmid_c = { path = \"../mid_c\" }\n",
+        )?;
+    }
+
+    // core_lib
+    write_file(
+        &root.join(format!("core_lib/src/lib.{}", ext)),
+        &fero_rust_core_lib(abi_ver),
+    )?;
+    for mi in 0..CORE_MODS {
+        write_file(
+            &root.join(format!("core_lib/src/m{:02}.{}", mi, ext)),
+            &fero_rust_core_mod(mi, edit_ver),
+        )?;
+    }
+
+    // mid_a, mid_b, mid_c
+    for (mid_idx, mc) in MID_CRATES.iter().enumerate() {
+        let mut lib_src = String::new();
+        for mi in 0..MID_MODS {
+            wf!(lib_src, "pub mod m{:02};\n", mi);
+        }
+        lib_src.push_str(
+            "\n#[inline(never)]\npub fn run_all(rec: &core_lib::Record, seed: i64) -> i64 {\n",
+        );
+        lib_src.push_str("    let mut acc = seed & 0x3fffffff;\n");
+        for mi in 0..MID_MODS {
+            wf!(lib_src, 
+                "    acc = (acc + m{:02}::run(rec, acc)) & 0x3fffffff;\n",
+                mi
+            );
+        }
+        lib_src.push_str("    acc\n}\n");
+        write_file(&root.join(format!("{}/src/lib.{}", mc, ext)), &lib_src)?;
+        for mi in 0..MID_MODS {
+            write_file(
+                &root.join(format!("{}/src/m{:02}.{}", mc, mi, ext)),
+                &fero_rust_mid_mod(mid_idx, mi),
+            )?;
+        }
+    }
+
+    // app
+    let mut main_src = String::new();
+    for mi in 0..APP_MODS {
+        wf!(main_src, "mod m{:02};\n", mi);
+    }
+    main_src.push_str("\nfn main() {\n");
+    main_src.push_str("    let rec = core_lib::make_record(12345, 67890, 24680, 13579);\n");
+    main_src.push_str("    let mut acc: i64 = 42;\n");
+    for mc in MID_CRATES.iter() {
+        wf!(main_src, 
+            "    acc = (acc + {}::run_all(&rec, acc)) & 0x3fffffff;\n",
+            mc
+        );
+    }
+    for mi in 0..APP_MODS {
+        wf!(main_src, 
+            "    acc = (acc + m{:02}::run(&rec, acc)) & 0x3fffffff;\n",
+            mi
+        );
+    }
+    main_src.push_str("    println!(\"{}\", acc);\n}\n");
+    write_file(&root.join(format!("app/src/main.{}", ext)), &main_src)?;
+    for mi in 0..APP_MODS {
+        write_file(
+            &root.join(format!("app/src/m{:02}.{}", mi, ext)),
+            &fero_rust_app_mod(mi),
+        )?;
+    }
+    Ok(())
+}
+
+fn go_core_record(abi_ver: usize) -> String {
+    let mut s = String::new();
+    s.push_str("package core_lib\n\n");
+    wf!(s, "{}\n", edit_comment(abi_ver));
+    s.push_str("type Record struct {\n\tA int64\n\tB int64\n");
+    for pi in 0..abi_ver {
+        wf!(s, "\tPad_{} int64\n", pi);
+    }
+    s.push_str("\tC int64\n\tD int64\n}\n\n");
+    s.push_str("//go:noinline\n");
+    s.push_str(
+        "func MakeRecord(a, b, c, d int64) Record {\n\treturn Record{\n\t\tA: a,\n\t\tB: b,\n",
+    );
+    for pi in 0..abi_ver {
+        wf!(s, "\t\tPad_{}: {},\n", pi, (pi + 1) as i64 * 13);
+    }
+    wf!(s, 
+        "\t\tC: c,\n\t\tD: (d + {}) & 0x3fffffff,\n\t}}\n}}\n",
+        (abi_ver as i64) * 29
+    );
+    s
+}
+
+fn go_core_mod(mi: usize, edit_ver: usize) -> String {
+    let mut s = String::with_capacity(20000);
+    s.push_str("package core_lib\n\n");
+    for fi in 0..CORE_FNS {
+        let ev = if mi == 0 && fi == 0 {
+            Some(edit_ver)
+        } else {
+            None
+        };
+        let fn_name = format!("M{:02}_F{:02}", mi, fi);
+        let chain_prev = if fi % 5 != 0 {
+            Some(format!("M{:02}_F{:02}", mi, fi - 1))
+        } else {
+            None
+        };
+        s.push_str(&go_fn_body(
+            fn_name.as_str(),
+            "Record",
+            (1, mi, fi),
+            ev,
+            chain_prev.as_deref(),
+            None,
+        ));
+    }
+    s
+}
+
+fn gen_multi_go(root: &Path, edit_ver: usize, abi_ver: usize) -> Result<(), String> {
+    write_file(&root.join("go.mod"), "module multi\n\ngo 1.21\n")?;
+    write_file(&root.join("core_lib/record.go"), &go_core_record(abi_ver))?;
+    for mi in 0..CORE_MODS {
+        write_file(
+            &root.join(format!("core_lib/m{:02}.go", mi)),
+            &go_core_mod(mi, edit_ver),
+        )?;
+    }
+    for (mid_idx, mc) in MID_CRATES.iter().enumerate() {
+        let mut run_all = format!(
+            "package {}\n\nimport \"multi/core_lib\"\n\n//go:noinline\nfunc RunAll(rec *core_lib.Record, seed int64) int64 {{\n\tacc := seed & 0x3fffffff\n",
+            mc
+        );
+        for mi in 0..MID_MODS {
+            wf!(run_all, 
+                "\tacc = (acc + m{:02}_run(rec, acc)) & 0x3fffffff\n",
+                mi
+            );
+            let mut ms = format!("package {}\n\nimport \"multi/core_lib\"\n\n", mc);
+            for fi in 0..MID_FNS {
+                let fn_name = format!("m{:02}_f{:02}", mi, fi);
+                let chain_prev = if fi % 5 != 0 {
+                    Some(format!("m{:02}_f{:02}", mi, fi - 1))
+                } else {
+                    None
+                };
+                let up_call = if fi % 5 == 0 {
+                    Some(format!("core_lib.M{:02}_F{:02}", mi % CORE_MODS, fi % CORE_FNS))
+                } else {
+                    None
+                };
+                ms.push_str(&go_fn_body(
+                    fn_name.as_str(),
+                    "core_lib.Record",
+                    (2 + mid_idx, mi, fi),
+                    None,
+                    chain_prev.as_deref(),
+                    up_call.as_deref(),
+                ));
+            }
+            wf!(ms, 
+                "//go:noinline\nfunc m{:02}_run(rec *core_lib.Record, seed int64) int64 {{\n\tacc := seed & 0x3fffffff\n",
+                mi
+            );
+            let mut fi = 4usize;
+            while fi < MID_FNS {
+                wf!(ms, 
+                    "\tacc = (acc + m{:02}_f{:02}(rec, acc)) & 0x3fffffff\n",
+                    mi, fi
+                );
+                fi += 5;
+            }
+            ms.push_str("\treturn acc\n}\n");
+            write_file(&root.join(format!("{}/m{:02}.go", mc, mi)), &ms)?;
+        }
+        run_all.push_str("\treturn acc\n}\n");
+        write_file(&root.join(format!("{}/lib.go", mc)), &run_all)?;
+    }
+
+    let mut main_src = String::new();
+    main_src.push_str("package main\n\nimport (\n\t\"fmt\"\n\t\"multi/core_lib\"\n");
+    for mc in MID_CRATES.iter() {
+        wf!(main_src, "\t\"multi/{}\"\n", mc);
+    }
+    main_src.push_str(")\n\nfunc main() {\n\trec := core_lib.MakeRecord(12345, 67890, 24680, 13579)\n\tvar acc int64 = 42\n");
+    for mc in MID_CRATES.iter() {
+        wf!(main_src, 
+            "\tacc = (acc + {}.RunAll(&rec, acc)) & 0x3fffffff\n",
+            mc
+        );
+    }
+    for mi in 0..APP_MODS {
+        wf!(main_src, 
+            "\tacc = (acc + app_m{:02}_run(&rec, acc)) & 0x3fffffff\n",
+            mi
+        );
+        let mut ams = String::from("package main\n\nimport \"multi/core_lib\"\n\n");
+        for fi in 0..APP_FNS {
+            let fn_name = format!("app_m{:02}_f{:02}", mi, fi);
+            let chain_prev = if fi % 5 != 0 {
+                Some(format!("app_m{:02}_f{:02}", mi, fi - 1))
+            } else {
+                None
+            };
+            let up_call = if fi % 5 == 0 {
+                Some(format!("core_lib.M{:02}_F{:02}", mi % CORE_MODS, (fi + 4) % CORE_FNS))
+            } else {
+                None
+            };
+            ams.push_str(&go_fn_body(
+                fn_name.as_str(),
+                "core_lib.Record",
+                (10, mi, fi),
+                None,
+                chain_prev.as_deref(),
+                up_call.as_deref(),
+            ));
+        }
+        wf!(ams, 
+            "//go:noinline\nfunc app_m{:02}_run(rec *core_lib.Record, seed int64) int64 {{\n\tacc := seed & 0x3fffffff\n",
+            mi
+        );
+        let mut fi = 4usize;
+        while fi < APP_FNS {
+            wf!(ams, 
+                "\tacc = (acc + app_m{:02}_f{:02}(rec, acc)) & 0x3fffffff\n",
+                mi, fi
+            );
+            fi += 5;
+        }
+        ams.push_str("\treturn acc\n}\n");
+        write_file(&root.join(format!("cmd/app/m{:02}.go", mi)), &ams)?;
+    }
+    main_src.push_str("\tfmt.Println(acc)\n}\n");
+    write_file(&root.join("cmd/app/main.go"), &main_src)?;
+    Ok(())
+}
+
+fn cpp_core_header(abi_ver: usize) -> String {
+    let mut h = String::new();
+    h.push_str("#pragma once\n#include <cstdint>\n");
+    h.push_str("#if defined(_MSC_VER)\n#define NOINLINE __declspec(noinline)\n#else\n#define NOINLINE __attribute__((noinline))\n#endif\n\n");
+    wf!(h, "{}\n", edit_comment(abi_ver));
+    h.push_str("struct Record {\n    int64_t a;\n    int64_t b;\n");
+    for pi in 0..abi_ver {
+        wf!(h, "    int64_t pad_{};\n", pi);
+    }
+    h.push_str("    int64_t c;\n    int64_t d;\n};\n\n");
+    h.push_str("Record core_make_record(int64_t a, int64_t b, int64_t c, int64_t d);\n");
+    for mi in 0..CORE_MODS {
+        for fi in 0..CORE_FNS {
+            wf!(h, 
+                "int64_t core_m{:02}_f{:02}(const Record& rec, int64_t seed);\n",
+                mi, fi
+            );
+        }
+    }
+    h
+}
+
+fn cpp_core_record_src(abi_ver: usize) -> String {
+    let mut s = String::new();
+    s.push_str("#include \"core_lib/core.hpp\"\n\n");
+    s.push_str("NOINLINE Record core_make_record(int64_t a, int64_t b, int64_t c, int64_t d) {\n");
+    s.push_str("    Record r{};\n    r.a = a;\n    r.b = b;\n");
+    for pi in 0..abi_ver {
+        wf!(s, "    r.pad_{} = {}LL;\n", pi, (pi + 1) as i64 * 13);
+    }
+    wf!(s, 
+        "    r.c = c;\n    r.d = (d + {}LL) & 0x3fffffffLL;\n    return r;\n}}\n",
+        (abi_ver as i64) * 29
+    );
+    s
+}
+
+fn cpp_core_mod(mi: usize, edit_ver: usize) -> String {
+    let mut s = String::with_capacity(20000);
+    s.push_str("#include \"core_lib/core.hpp\"\n\n");
+    for fi in 0..CORE_FNS {
+        let ev = if mi == 0 && fi == 0 {
+            Some(edit_ver)
+        } else {
+            None
+        };
+        let fn_name = format!("core_m{:02}_f{:02}", mi, fi);
+        let chain_prev = if fi % 5 != 0 {
+            Some(format!("core_m{:02}_f{:02}", mi, fi - 1))
+        } else {
+            None
+        };
+        s.push_str(&cpp_fn_body(
+            fn_name.as_str(),
+            1,
+            mi,
+            fi,
+            ev,
+            chain_prev.as_deref(),
+            None,
+        ));
+    }
+    s
+}
+
+fn gen_multi_cpp(root: &Path, edit_ver: usize, abi_ver: usize) -> Result<Vec<PathBuf>, String> {
+    let mut srcs = Vec::new();
+    write_file(&root.join("core_lib/core.hpp"), &cpp_core_header(abi_ver))?;
+    let rec_p = root.join("core_lib/record.cpp");
+    write_file(&rec_p, &cpp_core_record_src(abi_ver))?;
+    srcs.push(rec_p);
+    for mi in 0..CORE_MODS {
+        let p = root.join(format!("core_lib/m{:02}.cpp", mi));
+        write_file(&p, &cpp_core_mod(mi, edit_ver))?;
+        srcs.push(p);
+    }
+
+    for (mid_idx, mc) in MID_CRATES.iter().enumerate() {
+        let mut mh = String::from("#pragma once\n#include \"core_lib/core.hpp\"\n\n");
+        wf!(mh, 
+            "int64_t {}_run_all(const Record& rec, int64_t seed);\n",
+            mc
+        );
+        for mi in 0..MID_MODS {
+            wf!(mh, 
+                "int64_t {}_m{:02}_run(const Record& rec, int64_t seed);\n",
+                mc, mi
+            );
+        }
+        write_file(&root.join(format!("{}/{}.hpp", mc, mc)), &mh)?;
+
+        let mut lib_cpp = format!("#include \"{}/{}.hpp\"\n\n", mc, mc);
+        wf!(lib_cpp, 
+            "NOINLINE int64_t {}_run_all(const Record& rec, int64_t seed) {{\n    int64_t acc = seed & 0x3fffffffLL;\n",
+            mc
+        );
+        for mi in 0..MID_MODS {
+            wf!(lib_cpp, 
+                "    acc = (acc + {}_m{:02}_run(rec, acc)) & 0x3fffffffLL;\n",
+                mc, mi
+            );
+        }
+        lib_cpp.push_str("    return acc;\n}\n");
+        let lp = root.join(format!("{}/lib.cpp", mc));
+        write_file(&lp, &lib_cpp)?;
+        srcs.push(lp);
+
+        for mi in 0..MID_MODS {
+            let mut ms = format!("#include \"{}/{}.hpp\"\n\n", mc, mc);
+            for fi in 0..MID_FNS {
+                let fn_name = format!("{}_m{:02}_f{:02}", mc, mi, fi);
+                let chain_prev = if fi % 5 != 0 {
+                    Some(format!("{}_m{:02}_f{:02}", mc, mi, fi - 1))
+                } else {
+                    None
+                };
+                let up_call = if fi % 5 == 0 {
+                    Some(format!("core_m{:02}_f{:02}", mi % CORE_MODS, fi % CORE_FNS))
+                } else {
+                    None
+                };
+                ms.push_str(&cpp_fn_body(
+                    fn_name.as_str(),
+                    2 + mid_idx,
+                    mi,
+                    fi,
+                    None,
+                    chain_prev.as_deref(),
+                    up_call.as_deref(),
+                ));
+            }
+            wf!(ms, 
+                "NOINLINE int64_t {}_m{:02}_run(const Record& rec, int64_t seed) {{\n    int64_t acc = seed & 0x3fffffffLL;\n",
+                mc, mi
+            );
+            let mut fi = 4usize;
+            while fi < MID_FNS {
+                wf!(ms, 
+                    "    acc = (acc + {}_m{:02}_f{:02}(rec, acc)) & 0x3fffffffLL;\n",
+                    mc, mi, fi
+                );
+                fi += 5;
+            }
+            ms.push_str("    return acc;\n}\n");
+            let mp = root.join(format!("{}/m{:02}.cpp", mc, mi));
+            write_file(&mp, &ms)?;
+            srcs.push(mp);
+        }
+    }
+
+    let mut ah = String::from("#pragma once\n#include \"core_lib/core.hpp\"\n");
+    for mc in MID_CRATES.iter() {
+        wf!(ah, "#include \"{}/{}.hpp\"\n", mc, mc);
+    }
+    for mi in 0..APP_MODS {
+        wf!(ah, 
+            "int64_t app_m{:02}_run(const Record& rec, int64_t seed);\n",
+            mi
+        );
+    }
+    write_file(&root.join("app/app.hpp"), &ah)?;
+
+    let mut main_cpp =
+        String::from("#include <cstdio>\n#include \"app/app.hpp\"\n\nint main() {\n");
+    main_cpp.push_str("    Record rec = core_make_record(12345LL, 67890LL, 24680LL, 13579LL);\n");
+    main_cpp.push_str("    int64_t acc = 42LL;\n");
+    for mc in MID_CRATES.iter() {
+        wf!(main_cpp, 
+            "    acc = (acc + {}_run_all(rec, acc)) & 0x3fffffffLL;\n",
+            mc
+        );
+    }
+    for mi in 0..APP_MODS {
+        wf!(main_cpp, 
+            "    acc = (acc + app_m{:02}_run(rec, acc)) & 0x3fffffffLL;\n",
+            mi
+        );
+    }
+    main_cpp.push_str("    std::printf(\"%lld\\n\", (long long)acc);\n    return 0;\n}\n");
+    let main_p = root.join("app/main.cpp");
+    write_file(&main_p, &main_cpp)?;
+    srcs.push(main_p);
+
+    for mi in 0..APP_MODS {
+        let mut ams = String::from("#include \"app/app.hpp\"\n\n");
+        for fi in 0..APP_FNS {
+            let fn_name = format!("app_m{:02}_f{:02}", mi, fi);
+            let chain_prev = if fi % 5 != 0 {
+                Some(format!("app_m{:02}_f{:02}", mi, fi - 1))
+            } else {
+                None
+            };
+            let up_call = if fi % 5 == 0 {
+                Some(format!("core_m{:02}_f{:02}", mi % CORE_MODS, (fi + 4) % CORE_FNS))
+            } else {
+                None
+            };
+            ams.push_str(&cpp_fn_body(
+                fn_name.as_str(),
+                10,
+                mi,
+                fi,
+                None,
+                chain_prev.as_deref(),
+                up_call.as_deref(),
+            ));
+        }
+        wf!(ams, 
+            "NOINLINE int64_t app_m{:02}_run(const Record& rec, int64_t seed) {{\n    int64_t acc = seed & 0x3fffffffLL;\n",
+            mi
+        );
+        let mut fi = 4usize;
+        while fi < APP_FNS {
+            wf!(ams, 
+                "    acc = (acc + app_m{:02}_f{:02}(rec, acc)) & 0x3fffffffLL;\n",
+                mi, fi
+            );
+            fi += 5;
+        }
+        ams.push_str("    return acc;\n}\n");
+        let ap = root.join(format!("app/m{:02}.cpp", mi));
+        write_file(&ap, &ams)?;
+        srcs.push(ap);
+    }
+    Ok(srcs)
+}
+
+fn java_core_record(abi_ver: usize) -> String {
+    let mut s = String::new();
+    s.push_str("package core_lib;\n\n");
+    wf!(s, "{}\n", edit_comment(abi_ver));
+    s.push_str("public final class Record {\n    public long a;\n    public long b;\n");
+    for pi in 0..abi_ver {
+        wf!(s, "    public long pad_{};\n", pi);
+    }
+    s.push_str("    public long c;\n    public long d;\n");
+    s.push_str("    public static Record make(long a, long b, long c, long d) {\n        Record r = new Record();\n        r.a = a;\n        r.b = b;\n");
+    for pi in 0..abi_ver {
+        wf!(s, "        r.pad_{} = {}L;\n", pi, (pi + 1) as i64 * 13);
+    }
+    wf!(s, 
+        "        r.c = c;\n        r.d = (d + {}L) & 0x3fffffffL;\n        return r;\n    }}\n}}\n",
+        (abi_ver as i64) * 29
+    );
+    s
+}
+
+fn java_core_mod(mi: usize, edit_ver: usize) -> String {
+    let mut s = String::with_capacity(20000);
+    wf!(s, "package core_lib;\n\npublic final class M{:02} {{\n", mi);
+    for fi in 0..CORE_FNS {
+        let ev = if mi == 0 && fi == 0 {
+            Some(edit_ver)
+        } else {
+            None
+        };
+        let fn_name = format!("f{:02}", fi);
+        let chain_prev = if fi % 5 != 0 {
+            Some(format!("f{:02}", fi - 1))
+        } else {
+            None
+        };
+        s.push_str(&java_fn_body(
+            fn_name.as_str(),
+            "Record",
+            (1, mi, fi),
+            ev,
+            chain_prev.as_deref(),
+            None,
+        ));
+    }
+    s.push_str("}\n");
+    s
+}
+
+fn gen_multi_java(root: &Path, edit_ver: usize, abi_ver: usize) -> Result<Vec<PathBuf>, String> {
+    let mut srcs = Vec::new();
+    let rec_p = root.join("core_lib/Record.java");
+    write_file(&rec_p, &java_core_record(abi_ver))?;
+    srcs.push(rec_p);
+    for mi in 0..CORE_MODS {
+        let p = root.join(format!("core_lib/M{:02}.java", mi));
+        write_file(&p, &java_core_mod(mi, edit_ver))?;
+        srcs.push(p);
+    }
+
+    for (mid_idx, mc) in MID_CRATES.iter().enumerate() {
+        let mut lib_j = format!(
+            "package {};\n\nimport core_lib.Record;\n\npublic final class Lib {{\n    public static long runAll(Record rec, long seed) {{\n        long acc = seed & 0x3fffffffL;\n",
+            mc
+        );
+        for mi in 0..MID_MODS {
+            wf!(lib_j, 
+                "        acc = (acc + M{:02}.run(rec, acc)) & 0x3fffffffL;\n",
+                mi
+            );
+            let mut ms = format!(
+                "package {};\n\nimport core_lib.Record;\n\npublic final class M{:02} {{\n",
+                mc, mi
+            );
+            for fi in 0..MID_FNS {
+                let fn_name = format!("f{:02}", fi);
+                let chain_prev = if fi % 5 != 0 {
+                    Some(format!("f{:02}", fi - 1))
+                } else {
+                    None
+                };
+                let up_call = if fi % 5 == 0 {
+                    Some(format!("core_lib.M{:02}.f{:02}", mi % CORE_MODS, fi % CORE_FNS))
+                } else {
+                    None
+                };
+                ms.push_str(&java_fn_body(
+                    fn_name.as_str(),
+                    "Record",
+                    (2 + mid_idx, mi, fi),
+                    None,
+                    chain_prev.as_deref(),
+                    up_call.as_deref(),
+                ));
+            }
+            ms.push_str("    public static long run(Record rec, long seed) {\n        long acc = seed & 0x3fffffffL;\n");
+            let mut fi = 4usize;
+            while fi < MID_FNS {
+                wf!(ms, 
+                    "        acc = (acc + f{:02}(rec, acc)) & 0x3fffffffL;\n",
+                    fi
+                );
+                fi += 5;
+            }
+            ms.push_str("        return acc;\n    }\n}\n");
+            let mp = root.join(format!("{}/M{:02}.java", mc, mi));
+            write_file(&mp, &ms)?;
+            srcs.push(mp);
+        }
+        lib_j.push_str("        return acc;\n    }\n}\n");
+        let lp = root.join(format!("{}/Lib.java", mc));
+        write_file(&lp, &lib_j)?;
+        srcs.push(lp);
+    }
+
+    let mut main_j = String::from(
+        "package app;\n\nimport core_lib.Record;\n\npublic final class Main {\n    public static void main(String[] args) {\n        Record rec = Record.make(12345L, 67890L, 24680L, 13579L);\n        long acc = 42L;\n",
+    );
+    for mc in MID_CRATES.iter() {
+        wf!(main_j, 
+            "        acc = (acc + {}.Lib.runAll(rec, acc)) & 0x3fffffffL;\n",
+            mc
+        );
+    }
+    for mi in 0..APP_MODS {
+        wf!(main_j, 
+            "        acc = (acc + M{:02}.run(rec, acc)) & 0x3fffffffL;\n",
+            mi
+        );
+        let mut ams = format!(
+            "package app;\n\nimport core_lib.Record;\n\npublic final class M{:02} {{\n",
+            mi
+        );
+        for fi in 0..APP_FNS {
+            let fn_name = format!("f{:02}", fi);
+            let chain_prev = if fi % 5 != 0 {
+                Some(format!("f{:02}", fi - 1))
+            } else {
+                None
+            };
+            let up_call = if fi % 5 == 0 {
+                Some(format!("core_lib.M{:02}.f{:02}", mi % CORE_MODS, (fi + 4) % CORE_FNS))
+            } else {
+                None
+            };
+            ams.push_str(&java_fn_body(
+                fn_name.as_str(),
+                "Record",
+                (10, mi, fi),
+                None,
+                chain_prev.as_deref(),
+                up_call.as_deref(),
+            ));
+        }
+        ams.push_str("    public static long run(Record rec, long seed) {\n        long acc = seed & 0x3fffffffL;\n");
+        let mut fi = 4usize;
+        while fi < APP_FNS {
+            wf!(ams, 
+                "        acc = (acc + f{:02}(rec, acc)) & 0x3fffffffL;\n",
+                fi
+            );
+            fi += 5;
+        }
+        ams.push_str("        return acc;\n    }\n}\n");
+        let ap = root.join(format!("app/M{:02}.java", mi));
+        write_file(&ap, &ams)?;
+        srcs.push(ap);
+    }
+    main_j.push_str("        System.out.println(acc);\n    }\n}\n");
+    let main_p = root.join("app/Main.java");
+    write_file(&main_p, &main_j)?;
+    srcs.push(main_p);
+    Ok(srcs)
+}
+
+// ============================================================================
+// C++ Parallel Incremental Builder (exact TU-level .cpp -> .o + link)
+// ============================================================================
+
+fn cpp_obj_path(root: &Path, obj_dir: &Path, src: &Path, msvc: bool) -> PathBuf {
+    let rel = src.strip_prefix(root).unwrap_or(src);
+    let key = rel
+        .to_string_lossy()
+        .replace('/', "__")
+        .replace('\\', "__")
+        .replace(".cpp", if msvc { ".obj" } else { ".o" });
+    obj_dir.join(key)
+}
+
+fn cpp_compile_and_link(
+    cc: &Path,
+    root: &Path,
+    obj_dir: &Path,
+    all_srcs: &[PathBuf],
+    dirty_srcs: &[PathBuf],
+    out_bin: &Path,
+    env: &EnvMap,
+) -> Result<f64, String> {
+    fs::create_dir_all(obj_dir)
+        .map_err(|e| format!("Failed to create {}: {}", obj_dir.display(), e))?;
+    let msvc = is_msvc(Some(cc));
+    let cc_str = cc.to_string_lossy().into_owned();
+    let root_str = root.to_string_lossy().into_owned();
+
+    let t0 = Instant::now();
+
+    // Compile dirty TUs in parallel across host cores.
+    if !dirty_srcs.is_empty() {
+        let jobs: Vec<(PathBuf, PathBuf)> = dirty_srcs
+            .iter()
+            .map(|s| (s.clone(), cpp_obj_path(root, obj_dir, s.as_path(), msvc)))
+            .collect();
+        let nw = thread::available_parallelism()
+            .map_or(4, |n| n.get())
+            .min(jobs.len());
+        let queue = Arc::new(Mutex::new(jobs));
+        let err_slot: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
+        let mut handles = Vec::with_capacity(nw);
+        for _ in 0..nw {
+            let q = queue.clone();
+            let es = err_slot.clone();
+            let cc_c = cc_str.clone();
+            let inc_c = root_str.clone();
+            let env_c = env.clone();
+            handles.push(thread::spawn(move || {
+                loop {
+                    if es.lock().unwrap().is_some() {
+                        return;
+                    }
+                    let next = q.lock().unwrap().pop();
+                    let Some((src, obj)) = next else {
+                        return;
+                    };
+                    let args = if msvc {
+                        vec![
+                        "/nologo".to_string(),
+                        "/O2".to_string(),
+                        "/EHsc".to_string(),
+                        "/std:c++20".to_string(),
+                        format!("/I{}", inc_c),
+                        "/c".to_string(),
+                        format!("/Fo:{}", obj.display()),
+                        src.to_string_lossy().into_owned(),
+                    ]
+                    } else {
+                        vec![
+                        "-O3".to_string(),
+                        "-std=c++20".to_string(),
+                        "-ffp-contract=off".to_string(),
+                        format!("-I{}", inc_c),
+                        "-c".to_string(),
+                        src.to_string_lossy().into_owned(),
+                        "-o".to_string(),
+                        obj.to_string_lossy().into_owned(),
+                    ]
+                    };
+                    match run_output(cc_c.as_str(), args.as_slice(), None, &env_c) {
+                        Ok(out) if out.status.success() => {}
+                        Ok(out) => {
+                            let mut guard = es.lock().unwrap();
+                            if guard.is_none() {
+                                *guard = Some(
+                                    format!(
+                                "C++ compile failed ({}):\n{}",
+                                src.display(),
+                                String::from_utf8_lossy(&out.stderr)
+                            ),
+                                );
+                            }
+                            return;
+                        }
+                        Err(e) => {
+                            let mut guard = es.lock().unwrap();
+                            if guard.is_none() {
+                                *guard = Some(e);
+                            }
+                            return;
+                        }
+                    }
+                }
+            }));
+        }
+        for h in handles {
+            let _ = h.join();
+        }
+        if let Some(e) = err_slot.lock().unwrap().take() {
+            return Err(e);
+        }
+    }
+
+    // Link all object files into the final executable.
+    let mut link_args: Vec<String> = Vec::new();
+    if msvc {
+        link_args.push("/nologo".to_string());
+        link_args.push(format!("/Fe:{}", out_bin.display()));
+        for s in all_srcs.iter() {
+            link_args.push(
+                cpp_obj_path(root, obj_dir, s.as_path(), true)
+                    .to_string_lossy()
+                    .into_owned(),
+            );
+        }
+    } else {
+        link_args.push("-O3".to_string());
+        if !IS_MACOS {
+            link_args.push("-s".to_string());
+        }
+        link_args.push("-o".to_string());
+        link_args.push(out_bin.to_string_lossy().into_owned());
+        for s in all_srcs.iter() {
+            link_args.push(
+                cpp_obj_path(root, obj_dir, s.as_path(), false)
+                    .to_string_lossy()
+                    .into_owned(),
+            );
+        }
+    }
+    let out = run_output(cc_str.as_str(), link_args.as_slice(), None, env)?;
+    if !out.status.success() {
+        return Err(format!(
+            "C++ link failed:\n{}",
+            String::from_utf8_lossy(&out.stderr)
+        ));
+    }
+    if IS_MACOS && !msvc {
+        let strip_args = vec![out_bin.to_string_lossy().into_owned()];
+        let _ = run_output("strip", strip_args.as_slice(), None, env);
+    }
+    Ok(t0.elapsed().as_millis_f64())
+}
+
+// ============================================================================
+// Scenario Execution Engine
+// ============================================================================
+
+struct BuildResult {
+    ms: f64,
+    out: String,
+    binary_kb: f64,
+}
+
+fn prepare_fresh_cache(std_cache: Option<&Path>, dst: &Path) -> Result<(), String> {
+    if dst.exists() {
+        let _ = fs::remove_dir_all(dst);
+    }
+    if let Some(sc) = std_cache {
+        if sc.is_dir() {
+            copy_dir_all(sc, dst)?;
+            return Ok(());
+        }
+    }
+    fs::create_dir_all(dst).map_err(|e| format!("Failed to create {}: {}", dst.display(), e))
+}
+
+pub(crate) struct CompileRunConfig<'a> {
+    pub(crate) work_dir: &'a Path,
+    pub(crate) langs: &'a [String],
+    pub(crate) selected_ids: Option<&'a std::collections::HashSet<String>>,
+    pub(crate) runs: usize,
+    pub(crate) fero_bin: &'a str,
+    pub(crate) cpp_cc: Option<&'a Path>,
+    pub(crate) env: &'a EnvMap,
+    pub(crate) fero_std_cache: Option<&'a Path>,
+    pub(crate) go_std_cache: Option<&'a Path>,
+}
+
+struct BuildPaths<'a> {
+    proj_dir: &'a Path,
+    cache_dir: &'a Path,
+    out_bin: &'a Path,
+    cpp_srcs: &'a [PathBuf],
+    java_srcs: &'a [PathBuf],
+}
+
+fn run_single_build_iter(
+    lang: &str,
+    paths: &BuildPaths<'_>,
+    is_first: bool,
+    edit_ver: usize,
+    cfg: &CompileRunConfig<'_>,
+) -> Result<BuildResult, String> {
+    let proj_dir = paths.proj_dir;
+    let cache_dir = paths.cache_dir;
+    let out_bin = paths.out_bin;
+    let cpp_srcs = paths.cpp_srcs;
+    let java_srcs = paths.java_srcs;
+    let fero_bin = cfg.fero_bin;
+    let cpp_cc = cfg.cpp_cc;
+    let env = cfg.env;
+    let exe = exe_suffix();
+    match lang {
+        "fero" => {
+            if !is_first {
+                write_file(
+                    &proj_dir.join("src/m00.fr"),
+                    &fero_rust_single_mod(0, edit_ver),
+                )?;
+            }
+            let e = env.with_var("FERO_CACHE", cache_dir.to_string_lossy().into_owned());
+            let args = vec![
+                "build".to_string(),
+                "-s".to_string(),
+                "-o".to_string(),
+                out_bin.to_string_lossy().into_owned(),
+            ];
+            let t0 = Instant::now();
+            let out = run_output(fero_bin, args.as_slice(), Some(proj_dir), &e)?;
+            let ms = t0.elapsed().as_millis_f64();
+            if !out.status.success() {
+                return Err(format!(
+                    "fero build failed:\n{}\n{}",
+                    String::from_utf8_lossy(&out.stdout),
+                    String::from_utf8_lossy(&out.stderr)
+                ));
+            }
+            let (_, _, stdout) = run_timed(&[out_bin.to_string_lossy().into_owned()], None, env)?;
+            Ok(BuildResult {
+                ms,
+                out: stdout,
+                binary_kb: file_size_kb(out_bin)?,
+            })
+        }
+        "rust" => {
+            if !is_first {
+                write_file(
+                    &proj_dir.join("src/m00.rs"),
+                    &fero_rust_single_mod(0, edit_ver),
+                )?;
+            }
+            let e = env.with_var("CARGO_INCREMENTAL", "1".to_string());
+            let args = vec![
+                "build".to_string(),
+                "--release".to_string(),
+                "--offline".to_string(),
+                "--manifest-path".to_string(),
+                proj_dir.join("Cargo.toml").to_string_lossy().into_owned(),
+                "--target-dir".to_string(),
+                cache_dir.to_string_lossy().into_owned(),
+            ];
+            let t0 = Instant::now();
+            let out = run_output("cargo", args.as_slice(), None, &e)?;
+            let ms = t0.elapsed().as_millis_f64();
+            if !out.status.success() {
+                return Err(format!(
+                    "cargo build failed:\n{}",
+                    String::from_utf8_lossy(&out.stderr)
+                ));
+            }
+            let built = cache_dir.join("release").join(format!("single{}", exe));
+            let (_, _, stdout) = run_timed(&[built.to_string_lossy().into_owned()], None, env)?;
+            Ok(BuildResult {
+                ms,
+                out: stdout,
+                binary_kb: file_size_kb(&built)?,
+            })
+        }
+        "go" => {
+            if !is_first {
+                write_file(&proj_dir.join("m00.go"), &go_single_mod(0, edit_ver))?;
+            }
+            let e = env.with_var("GOCACHE", cache_dir.to_string_lossy().into_owned());
+            let args = vec![
+                "build".to_string(),
+                "-ldflags".to_string(),
+                "-s -w".to_string(),
+                "-o".to_string(),
+                out_bin.to_string_lossy().into_owned(),
+                ".".to_string(),
+            ];
+            let t0 = Instant::now();
+            let out = run_output("go", args.as_slice(), Some(proj_dir), &e)?;
+            let ms = t0.elapsed().as_millis_f64();
+            if !out.status.success() {
+                return Err(format!(
+                    "go build failed:\n{}",
+                    String::from_utf8_lossy(&out.stderr)
+                ));
+            }
+            let (_, _, stdout) = run_timed(&[out_bin.to_string_lossy().into_owned()], None, env)?;
+            Ok(BuildResult {
+                ms,
+                out: stdout,
+                binary_kb: file_size_kb(out_bin)?,
+            })
+        }
+        "cpp" => {
+            let cc = cpp_cc.ok_or_else(|| "No C++ compiler found in PATH".to_string())?;
+            let dirty: Vec<PathBuf> = if is_first {
+                cpp_srcs.to_vec()
+            } else {
+                let p = proj_dir.join("m00.cpp");
+                write_file(&p, &cpp_single_mod(0, edit_ver))?;
+                vec![p]
+            };
+            let ms = cpp_compile_and_link(
+                cc,
+                proj_dir,
+                cache_dir,
+                cpp_srcs,
+                dirty.as_slice(),
+                out_bin,
+                env,
+            )?;
+            let (_, _, stdout) = run_timed(&[out_bin.to_string_lossy().into_owned()], None, env)?;
+            Ok(BuildResult {
+                ms,
+                out: stdout,
+                binary_kb: file_size_kb(out_bin)?,
+            })
+        }
+        "java" => {
+            fs::create_dir_all(cache_dir)
+                .map_err(|e| format!("Failed to create {}: {}", cache_dir.display(), e))?;
+            let mut args = vec![
+                "-cp".to_string(),
+                cache_dir.to_string_lossy().into_owned(),
+                "-d".to_string(),
+                cache_dir.to_string_lossy().into_owned(),
+            ];
+            if is_first {
+                for s in java_srcs.iter() {
+                    args.push(s.to_string_lossy().into_owned());
+                }
+            } else {
+                let p = proj_dir.join("M00.java");
+                write_file(&p, &java_single_mod(0, edit_ver))?;
+                args.push(p.to_string_lossy().into_owned());
+            }
+            let t0 = Instant::now();
+            let out = run_output("javac", args.as_slice(), None, env)?;
+            let ms = t0.elapsed().as_millis_f64();
+            if !out.status.success() {
+                return Err(format!(
+                    "javac failed:\n{}",
+                    String::from_utf8_lossy(&out.stderr)
+                ));
+            }
+            let run_cmd = vec![
+                "java".to_string(),
+                "-cp".to_string(),
+                cache_dir.to_string_lossy().into_owned(),
+                "Main".to_string(),
+            ];
+            let (_, _, stdout) = run_timed(run_cmd.as_slice(), None, env)?;
+            Ok(BuildResult {
+                ms,
+                out: stdout,
+                binary_kb: dir_size_kb(cache_dir),
+            })
+        }
+        _ => Err(format!("Unsupported incremental language: {}", lang)),
+    }
+}
+
+fn run_multi_build_iter(
+    lang: &str,
+    scenario: &str,
+    paths: &BuildPaths<'_>,
+    is_first: bool,
+    vers: (usize, usize),
+    cfg: &CompileRunConfig<'_>,
+) -> Result<BuildResult, String> {
+    let proj_dir = paths.proj_dir;
+    let cache_dir = paths.cache_dir;
+    let out_bin = paths.out_bin;
+    let cpp_srcs = paths.cpp_srcs;
+    let java_srcs = paths.java_srcs;
+    let (edit_ver, abi_ver) = vers;
+    let fero_bin = cfg.fero_bin;
+    let cpp_cc = cfg.cpp_cc;
+    let env = cfg.env;
+    let exe = exe_suffix();
+    let is_abi = scenario == "inc_abi_change";
+    match lang {
+        "fero" => {
+            if !is_first {
+                if is_abi {
+                    write_file(
+                        &proj_dir.join("core_lib/src/lib.fr"),
+                        &fero_rust_core_lib(abi_ver),
+                    )?;
+                } else {
+                    write_file(
+                        &proj_dir.join("core_lib/src/m00.fr"),
+                        &fero_rust_core_mod(0, edit_ver),
+                    )?;
+                }
+            }
+            let e = env.with_var("FERO_CACHE", cache_dir.to_string_lossy().into_owned());
+            let args = vec![
+                "build".to_string(),
+                "-s".to_string(),
+                "-o".to_string(),
+                out_bin.to_string_lossy().into_owned(),
+            ];
+            let t0 = Instant::now();
+            let out = run_output(
+                fero_bin,
+                args.as_slice(),
+                Some(proj_dir.join("app").as_path()),
+                &e,
+            )?;
+            let ms = t0.elapsed().as_millis_f64();
+            if !out.status.success() {
+                return Err(format!(
+                    "fero build failed ({}):\n{}\n{}",
+                    scenario,
+                    String::from_utf8_lossy(&out.stdout),
+                    String::from_utf8_lossy(&out.stderr)
+                ));
+            }
+            let (_, _, stdout) = run_timed(&[out_bin.to_string_lossy().into_owned()], None, env)?;
+            Ok(BuildResult {
+                ms,
+                out: stdout,
+                binary_kb: file_size_kb(out_bin)?,
+            })
+        }
+        "rust" => {
+            if !is_first {
+                if is_abi {
+                    write_file(
+                        &proj_dir.join("core_lib/src/lib.rs"),
+                        &fero_rust_core_lib(abi_ver),
+                    )?;
+                } else {
+                    write_file(
+                        &proj_dir.join("core_lib/src/m00.rs"),
+                        &fero_rust_core_mod(0, edit_ver),
+                    )?;
+                }
+            }
+            let e = env.with_var("CARGO_INCREMENTAL", "1".to_string());
+            let args = vec![
+                "build".to_string(),
+                "--release".to_string(),
+                "--offline".to_string(),
+                "--manifest-path".to_string(),
+                proj_dir.join("Cargo.toml").to_string_lossy().into_owned(),
+                "--bin".to_string(),
+                "app".to_string(),
+                "--target-dir".to_string(),
+                cache_dir.to_string_lossy().into_owned(),
+            ];
+            let t0 = Instant::now();
+            let out = run_output("cargo", args.as_slice(), None, &e)?;
+            let ms = t0.elapsed().as_millis_f64();
+            if !out.status.success() {
+                return Err(format!(
+                    "cargo build failed ({}):\n{}",
+                    scenario,
+                    String::from_utf8_lossy(&out.stderr)
+                ));
+            }
+            let built = cache_dir.join("release").join(format!("app{}", exe));
+            let (_, _, stdout) = run_timed(&[built.to_string_lossy().into_owned()], None, env)?;
+            Ok(BuildResult {
+                ms,
+                out: stdout,
+                binary_kb: file_size_kb(&built)?,
+            })
+        }
+        "go" => {
+            if !is_first {
+                if is_abi {
+                    write_file(
+                        &proj_dir.join("core_lib/record.go"),
+                        &go_core_record(abi_ver),
+                    )?;
+                } else {
+                    write_file(&proj_dir.join("core_lib/m00.go"), &go_core_mod(0, edit_ver))?;
+                }
+            }
+            let e = env.with_var("GOCACHE", cache_dir.to_string_lossy().into_owned());
+            let args = vec![
+                "build".to_string(),
+                "-ldflags".to_string(),
+                "-s -w".to_string(),
+                "-o".to_string(),
+                out_bin.to_string_lossy().into_owned(),
+                "./cmd/app".to_string(),
+            ];
+            let t0 = Instant::now();
+            let out = run_output("go", args.as_slice(), Some(proj_dir), &e)?;
+            let ms = t0.elapsed().as_millis_f64();
+            if !out.status.success() {
+                return Err(format!(
+                    "go build failed ({}):\n{}",
+                    scenario,
+                    String::from_utf8_lossy(&out.stderr)
+                ));
+            }
+            let (_, _, stdout) = run_timed(&[out_bin.to_string_lossy().into_owned()], None, env)?;
+            Ok(BuildResult {
+                ms,
+                out: stdout,
+                binary_kb: file_size_kb(out_bin)?,
+            })
+        }
+        "cpp" => {
+            let cc = cpp_cc.ok_or_else(|| "No C++ compiler found in PATH".to_string())?;
+            let dirty: Vec<PathBuf> = if is_first {
+                cpp_srcs.to_vec()
+            } else if is_abi {
+                // Header changed: every TU includes core_lib/core.hpp so all must recompile.
+                write_file(
+                    &proj_dir.join("core_lib/core.hpp"),
+                    &cpp_core_header(abi_ver),
+                )?;
+                write_file(
+                    &proj_dir.join("core_lib/record.cpp"),
+                    &cpp_core_record_src(abi_ver),
+                )?;
+                cpp_srcs.to_vec()
+            } else {
+                let p = proj_dir.join("core_lib/m00.cpp");
+                write_file(&p, &cpp_core_mod(0, edit_ver))?;
+                vec![p]
+            };
+            let ms = cpp_compile_and_link(
+                cc,
+                proj_dir,
+                cache_dir,
+                cpp_srcs,
+                dirty.as_slice(),
+                out_bin,
+                env,
+            )?;
+            let (_, _, stdout) = run_timed(&[out_bin.to_string_lossy().into_owned()], None, env)?;
+            Ok(BuildResult {
+                ms,
+                out: stdout,
+                binary_kb: file_size_kb(out_bin)?,
+            })
+        }
+        "java" => {
+            fs::create_dir_all(cache_dir)
+                .map_err(|e| format!("Failed to create {}: {}", cache_dir.display(), e))?;
+            let mut args = vec![
+                "-cp".to_string(),
+                cache_dir.to_string_lossy().into_owned(),
+                "-d".to_string(),
+                cache_dir.to_string_lossy().into_owned(),
+            ];
+            if is_first {
+                for s in java_srcs.iter() {
+                    args.push(s.to_string_lossy().into_owned());
+                }
+            } else if is_abi {
+                write_file(
+                    &proj_dir.join("core_lib/Record.java"),
+                    &java_core_record(abi_ver),
+                )?;
+                for s in java_srcs.iter() {
+                    args.push(s.to_string_lossy().into_owned());
+                }
+            } else {
+                let p = proj_dir.join("core_lib/M00.java");
+                write_file(&p, &java_core_mod(0, edit_ver))?;
+                args.push(p.to_string_lossy().into_owned());
+            }
+            let t0 = Instant::now();
+            let out = run_output("javac", args.as_slice(), None, env)?;
+            let ms = t0.elapsed().as_millis_f64();
+            if !out.status.success() {
+                return Err(format!(
+                    "javac failed ({}):\n{}",
+                    scenario,
+                    String::from_utf8_lossy(&out.stderr)
+                ));
+            }
+            let run_cmd = vec![
+                "java".to_string(),
+                "-cp".to_string(),
+                cache_dir.to_string_lossy().into_owned(),
+                "app.Main".to_string(),
+            ];
+            let (_, _, stdout) = run_timed(run_cmd.as_slice(), None, env)?;
+            Ok(BuildResult {
+                ms,
+                out: stdout,
+                binary_kb: dir_size_kb(cache_dir),
+            })
+        }
+        _ => Err(format!("Unsupported incremental language: {}", lang)),
+    }
+}
+
+pub(crate) fn run_compile_benchmarks(cfg: &CompileRunConfig<'_>) -> Vec<BenchEntry> {
+    let work_dir = cfg.work_dir;
+    let langs = cfg.langs;
+    let selected_ids = cfg.selected_ids;
+    let runs = cfg.runs;
+    let fero_std_cache = cfg.fero_std_cache;
+    let go_std_cache = cfg.go_std_cache;
+    let base_root = work_dir.join("inc_bench");
+    if base_root.exists() {
+        let _ = fs::remove_dir_all(&base_root);
+    }
+    let _ = fs::create_dir_all(&base_root);
+
+    let mut entries: Vec<BenchEntry> = Vec::new();
+    let exe = exe_suffix();
+
+    for b in COMPILE_BENCHMARKS.iter() {
+        if let Some(filter) = selected_ids {
+            if !filter.contains(b.id) {
+                continue;
+            }
+        }
+        println!("=== {} ({}) [compile] ===", b.name, b.id);
+        flush_stdout();
+
+        let mut entry = BenchEntry {
+            id: b.id.to_string(),
+            name: b.name.to_string(),
+            category: b.category.to_string(),
+            description: b.desc.to_string(),
+            checksum: None,
+            results: crate::report::OrderedMap::new(),
+        };
+        let mut expected_outs: Vec<String> = Vec::new();
+
+        for lang in langs.iter() {
+            if lang == "node" {
+                println!("  {:<7}: JIT (no AOT compile step)", lang_label(lang.as_str()));
+                flush_stdout();
+                entry.results.insert(
+                    lang.clone(),
+                    BenchLangResult::Ok {
+                        median_ms: 0.0,
+                        mean_ms: 0.0,
+                        min_ms: 0.0,
+                        max_ms: 0.0,
+                        stddev_ms: 0.0,
+                        runs_ms: Vec::new(),
+                        peak_rss_mb: None,
+                        compile_ms: 0.0,
+                        binary_kb: 0.0,
+                    },
+                );
+                continue;
+            }
+
+            let res: Result<(BenchLangResult, Vec<String>), String> = (|| {
+                let scen_dir = base_root.join(b.id).join(lang);
+                let proj_dir = scen_dir.join("proj");
+                let cache_dir = scen_dir.join("cache");
+                let out_bin = scen_dir.join(format!("app{}", exe));
+
+                let mut times: Vec<f64> = Vec::with_capacity(runs);
+                let mut iter_outs: Vec<String> = Vec::new();
+                let mut bin_kb: f64 = 0.0;
+
+                if b.id == "inc_cold" {
+                    // Cold build: 1 warmup + `runs` fresh builds from scratch.
+                    let mut cpp_srcs = Vec::new();
+                    let mut java_srcs = Vec::new();
+                    match lang.as_str() {
+                        "fero" => gen_multi_fero_or_rust(&proj_dir, false, 0, 0)?,
+                        "rust" => gen_multi_fero_or_rust(&proj_dir, true, 0, 0)?,
+                        "go" => gen_multi_go(&proj_dir, 0, 0)?,
+                        "cpp" => cpp_srcs = gen_multi_cpp(&proj_dir, 0, 0)?,
+                        "java" => java_srcs = gen_multi_java(&proj_dir, 0, 0)?,
+                        _ => {}
+                    }
+                    let total_iters = 1 + runs;
+                    for it in 0..total_iters {
+                        match lang.as_str() {
+                            "fero" => prepare_fresh_cache(fero_std_cache, &cache_dir)?,
+                            "go" => prepare_fresh_cache(go_std_cache, &cache_dir)?,
+                            _ => {
+                                if cache_dir.exists() {
+                                    let _ = fs::remove_dir_all(&cache_dir);
+                                }
+                                fs::create_dir_all(&cache_dir).map_err(|e| e.to_string())?;
+                            }
+                        }
+                        if out_bin.exists() {
+                            let _ = fs::remove_file(&out_bin);
+                        }
+                        let bpaths = BuildPaths {
+                            proj_dir: &proj_dir,
+                            cache_dir: &cache_dir,
+                            out_bin: &out_bin,
+                            cpp_srcs: cpp_srcs.as_slice(),
+                            java_srcs: java_srcs.as_slice(),
+                        };
+                        let br = run_multi_build_iter(
+                            lang.as_str(),
+                            b.id,
+                            &bpaths,
+                            true,
+                            (0, 0),
+                            cfg,
+                        )?;
+                        bin_kb = br.binary_kb;
+                        if it == 0 {
+                            iter_outs.push(br.out);
+                        } else {
+                            if br.out != iter_outs[0] {
+                                return Err(format!(
+                                    "Cold build checksum drift for {}/{}: got '{}', expected '{}'",
+                                    b.id, lang, br.out, iter_outs[0]
+                                ));
+                            }
+                            times.push(br.ms);
+                        }
+                    }
+                } else if b.id == "inc_single_edit" {
+                    let mut cpp_srcs = Vec::new();
+                    let mut java_srcs = Vec::new();
+                    match lang.as_str() {
+                        "fero" => {
+                            prepare_fresh_cache(fero_std_cache, &cache_dir)?;
+                            gen_single_fero_or_rust(&proj_dir, false, 0)?;
+                        }
+                        "rust" => {
+                            fs::create_dir_all(&cache_dir).map_err(|e| e.to_string())?;
+                            gen_single_fero_or_rust(&proj_dir, true, 0)?;
+                        }
+                        "go" => {
+                            prepare_fresh_cache(go_std_cache, &cache_dir)?;
+                            gen_single_go(&proj_dir, 0)?;
+                        }
+                        "cpp" => {
+                            fs::create_dir_all(&cache_dir).map_err(|e| e.to_string())?;
+                            cpp_srcs = gen_single_cpp(&proj_dir, 0)?;
+                        }
+                        "java" => {
+                            fs::create_dir_all(&cache_dir).map_err(|e| e.to_string())?;
+                            java_srcs = gen_single_java(&proj_dir, 0)?;
+                        }
+                        _ => {}
+                    }
+                    // Baseline cold build (iter 0)
+                    let bpaths = BuildPaths {
+                        proj_dir: &proj_dir,
+                        cache_dir: &cache_dir,
+                        out_bin: &out_bin,
+                        cpp_srcs: cpp_srcs.as_slice(),
+                        java_srcs: java_srcs.as_slice(),
+                    };
+                    let base = run_single_build_iter(lang.as_str(), &bpaths, true, 0, cfg)?;
+                    let mut prev_out = base.out;
+                    // 1 warmup edit (iter 1) + `runs` timed edits (iter 2..=runs+1)
+                    for it in 1..=(1 + runs) {
+                        let br = run_single_build_iter(lang.as_str(), &bpaths, false, it, cfg)?;
+                        if br.out == prev_out {
+                            return Err(format!(
+                                "Stale build output for {}/{} at iter {}: '{}'",
+                                b.id, lang, it, br.out
+                            ));
+                        }
+                        prev_out = br.out.clone();
+                        bin_kb = br.binary_kb;
+                        iter_outs.push(br.out);
+                        if it >= 2 {
+                            times.push(br.ms);
+                        }
+                    }
+                } else {
+                    // inc_early_cutoff or inc_abi_change
+                    let is_abi = b.id == "inc_abi_change";
+                    let mut cpp_srcs = Vec::new();
+                    let mut java_srcs = Vec::new();
+                    match lang.as_str() {
+                        "fero" => {
+                            prepare_fresh_cache(fero_std_cache, &cache_dir)?;
+                            gen_multi_fero_or_rust(&proj_dir, false, 0, 0)?;
+                        }
+                        "rust" => {
+                            fs::create_dir_all(&cache_dir).map_err(|e| e.to_string())?;
+                            gen_multi_fero_or_rust(&proj_dir, true, 0, 0)?;
+                        }
+                        "go" => {
+                            prepare_fresh_cache(go_std_cache, &cache_dir)?;
+                            gen_multi_go(&proj_dir, 0, 0)?;
+                        }
+                        "cpp" => {
+                            fs::create_dir_all(&cache_dir).map_err(|e| e.to_string())?;
+                            cpp_srcs = gen_multi_cpp(&proj_dir, 0, 0)?;
+                        }
+                        "java" => {
+                            fs::create_dir_all(&cache_dir).map_err(|e| e.to_string())?;
+                            java_srcs = gen_multi_java(&proj_dir, 0, 0)?;
+                        }
+                        _ => {}
+                    }
+                    let bpaths = BuildPaths {
+                        proj_dir: &proj_dir,
+                        cache_dir: &cache_dir,
+                        out_bin: &out_bin,
+                        cpp_srcs: cpp_srcs.as_slice(),
+                        java_srcs: java_srcs.as_slice(),
+                    };
+                    let base =
+                        run_multi_build_iter(lang.as_str(), b.id, &bpaths, true, (0, 0), cfg)?;
+                    let mut prev_out = base.out;
+                    for it in 1..=(1 + runs) {
+                        let ev = if is_abi { 0 } else { it };
+                        let av = if is_abi { it } else { 0 };
+                        let br = run_multi_build_iter(
+                            lang.as_str(),
+                            b.id,
+                            &bpaths,
+                            false,
+                            (ev, av),
+                            cfg,
+                        )?;
+                        if br.out == prev_out {
+                            return Err(format!(
+                                "Stale build output for {}/{} at iter {}: '{}'",
+                                b.id, lang, it, br.out
+                            ));
+                        }
+                        prev_out = br.out.clone();
+                        bin_kb = br.binary_kb;
+                        iter_outs.push(br.out);
+                        if it >= 2 {
+                            times.push(br.ms);
+                        }
+                    }
+                }
+
+                let med = median(times.as_slice());
+                let mn = mean(times.as_slice());
+                let sd = stddev(times.as_slice());
+                let runs_ms: Vec<f64> = times.iter().map(|x| round_n(*x, 1)).collect();
+                Ok((
+                    BenchLangResult::Ok {
+                        median_ms: round_n(med, 1),
+                        mean_ms: round_n(mn, 1),
+                        min_ms: round_n(min_val(times.as_slice()), 1),
+                        max_ms: round_n(max_val(times.as_slice()), 1),
+                        stddev_ms: round_n(sd, 1),
+                        runs_ms,
+                        peak_rss_mb: None,
+                        compile_ms: round_n(med, 1),
+                        binary_kb: round_n(bin_kb, 1),
+                    },
+                    iter_outs,
+                ))
+            })();
+
+            let checked: Result<BenchLangResult, String> = match res {
+                Ok((ok_res, iter_outs)) => {
+                    if expected_outs.is_empty() {
+                        expected_outs = iter_outs.clone();
+                        entry.checksum = expected_outs.last().cloned();
+                        Ok(ok_res)
+                    } else if expected_outs != iter_outs {
+                        Err(format!(
+                            "Checksum mismatch for {}/{}: got {:?}, expected {:?}",
+                            b.id, lang, iter_outs, expected_outs
+                        ))
+                    } else {
+                        Ok(ok_res)
+                    }
+                }
+                Err(e) => Err(e),
+            };
+
+            match checked {
+                Ok(ok_res) => {
+                    if let BenchLangResult::Ok {
+                        median_ms,
+                        stddev_ms,
+                        binary_kb,
+                        ..
+                    } = &ok_res
+                    {
+                        println!(
+                            "  {:<7}: {:8.1} ms (±{:5.1}) | bin {:7.1} KB",
+                            lang_label(lang.as_str()),
+                            median_ms,
+                            stddev_ms,
+                            binary_kb
+                        );
+                        flush_stdout();
+                    }
+                    entry.results.insert(lang.clone(), ok_res);
+                }
+                Err(err_msg) => {
+                    println!("  {:<7}: ERROR: {}", lang_label(lang.as_str()), err_msg);
+                    flush_stdout();
+                    entry
+                        .results
+                        .insert(lang.clone(), BenchLangResult::Err { error: err_msg });
+                }
+            }
+        }
+
+        entries.push(entry);
+        println!();
+        flush_stdout();
+    }
+
+    entries
+}
