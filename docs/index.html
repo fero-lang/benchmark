@@ -30,7 +30,7 @@
         <sl-tag class="brand-sub" size="small" pill>vs Rust · Go · C++ · Node.js · Java</sl-tag>
       </div>
       <nav class="nav-right">
-        <sl-button variant="text" size="small" href="https://github.com/fero-lang/fero" target="_blank" rel="noopener">
+        <sl-button variant="text" size="small" href="https://fero-lang.github.io/" target="_blank" rel="noopener">
           <sl-icon slot="prefix" name="terminal"></sl-icon>
           Fero
         </sl-button>
@@ -108,6 +108,16 @@
             Binary Size
           </sl-radio-button>
         </sl-radio-group>
+        <script>
+          (function () {
+            var m = (new URLSearchParams(location.search).get("metric") || "").toLowerCase();
+            var map = { median_ms: "median_ms", execution: "median_ms", runtime: "median_ms", compile_ms: "compile_ms", compile: "compile_ms", incremental: "incremental", peak_rss_mb: "peak_rss_mb", memory: "peak_rss_mb", binary_kb: "binary_kb", binary: "binary_kb" };
+            if (map[m]) {
+              var g = document.getElementById("metric-tabs");
+              if (g) g.setAttribute("value", map[m]);
+            }
+          })();
+        </script>
       </div>
       <div id="metric-hint" class="metric-hint">Lower is better · Median wall time across 5 runs</div>
     </section>
@@ -198,6 +208,6 @@
     </footer>
   </main>
 
-  <script src="app.js?v=7" defer></script>
+  <script src="app.js?v=8" defer></script>
 </body>
 </html>

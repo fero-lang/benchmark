@@ -77,9 +77,28 @@
     },
   };
 
+  const METRIC_ALIAS = {
+    median_ms: "median_ms",
+    execution: "median_ms",
+    runtime: "median_ms",
+    compile_ms: "compile_ms",
+    compile: "compile_ms",
+    incremental: "incremental",
+    peak_rss_mb: "peak_rss_mb",
+    memory: "peak_rss_mb",
+    binary_kb: "binary_kb",
+    binary: "binary_kb",
+  };
+
+  function resolveMetricParam() {
+    const params = new URLSearchParams(window.location.search);
+    const raw = (params.get("metric") || "").trim().toLowerCase();
+    return METRIC_ALIAS[raw] || "median_ms";
+  }
+
   let data = null;
   let activeCat = "all";
-  let activeMetric = "median_ms";
+  let activeMetric = resolveMetricParam();
   let activeScale = "linear";
   let searchQuery = "";
   let sortCol = null;
@@ -807,13 +826,24 @@
   }
 
   async function init() {
-    // Top-level Metric radio group
+    // Top-level Metric radio group (initialized from ?metric=... deep-link if present)
     const metricGroup = document.getElementById("metric-tabs");
-    metricGroup.addEventListener("sl-change", () => {
-      if (!metricGroup.value) return;
-      activeMetric = metricGroup.value;
-      renderAll();
-    });
+    if (metricGroup) {
+      setSelectValue(metricGroup, activeMetric);
+      metricGroup.addEventListener("sl-change", () => {
+        if (!metricGroup.value) return;
+        activeMetric = metricGroup.value;
+        try {
+          const url = new URL(window.location.href);
+          if (activeMetric === "median_ms") url.searchParams.delete("metric");
+          else url.searchParams.set("metric", activeMetric);
+          window.history.replaceState(null, "", url.toString());
+        } catch {
+          // ignore history errors on file://
+        }
+        renderAll();
+      });
+    }
 
     // Category filter radio group
     const catGroup = document.getElementById("category-tabs");
@@ -950,8 +980,11 @@
             Promise.allSettled([
               customElements.whenDefined("sl-select"),
               customElements.whenDefined("sl-option"),
+              customElements.whenDefined("sl-radio-group"),
+              customElements.whenDefined("sl-radio-button"),
             ]).then(() => {
               requestAnimationFrame(() => {
+                setSelectValue(metricGroup, activeMetric);
                 setSelectValue(verSel, verSel.value || "all");
                 setSelectValue(platSel, platSel.value || "all");
                 setSelectValue(runSel, runSel.value || "r0");
